@@ -21,6 +21,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Modulkopf (`uuo-modul`, `uuo-fassung`, `uuo-projekt`, `uuo-rolle`) in den mitgelieferten Modulen
 - Scheitert die Sicherung ohne Rollback-Anker, wartet uuo, ruft die Reparatur des Moduls auf und versucht es erneut; danach pausiert es alle Updates
 - `uuo --freigeben` hebt die Pause auf
+- Das Sicherungsmodul meldet rc 10 ohne Rollback-Anker und rc 11 bei Teilsicherung und kennt `--reparieren`
 - Tests mit Gegenprobe und CI
 
 ### Geändert

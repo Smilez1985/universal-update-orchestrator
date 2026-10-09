@@ -252,6 +252,10 @@ grund=$1"
 sicherung_laufen() {  # sicherung_laufen <index> -> rc
     local i="$1" datei="${M_DATEI[$1]}" name="${M_NAME[$1]}" rc versuch=1
     bash "$datei"; rc=$?
+    if [ "$UUO_DRY_RUN" = "1" ] && [ "$rc" -eq 10 ]; then
+        log "TROCKEN: Sicherung meldet kein Ziel -- scharf wuerde uuo warten, reparieren und erneut versuchen"
+        return "$rc"
+    fi
     while [ "$rc" -eq 10 ] && [ "$versuch" -lt "$UUO_SICHERUNG_VERSUCHE" ]; do
         versuch=$((versuch + 1))
         log_warn "Sicherung ${name}: kein Rollback-Anker (rc 10) -- warte ${UUO_SICHERUNG_WARTEN_S} s, dann Reparatur und Versuch ${versuch}/${UUO_SICHERUNG_VERSUCHE}"

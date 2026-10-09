@@ -153,9 +153,11 @@ Optional: Ein Modul versteht `--reparieren` (U5) und `--zustand` (U9).
 Versteht es sie nicht, endet es mit rc ≠ 0 bzw. ohne Ausgabe — uuo
 wertet das als „kann ich nicht“, nicht als Fehler.
 
-Gemessen: fullbackup kennt heute nur 0/1 und unterscheidet „ganz
-gescheitert“ nicht von „Teilsicherung“. Das Bestandsmodul muss dafür
-angepasst werden (ROADMAP).
+Im Bestand kannte fullbackup nur 0/1 und unterschied „ganz gescheitert“
+nicht von „Teilsicherung“. In uuo gilt: Alles, was vor dem geschriebenen
+Datenstand scheitert (Vorprüfung, NAS, Snapshots, Archiv), ist rc 10;
+alles danach (Vollimage) ist rc 11. Die Grenze ist der Datenstand, weil
+er der Rückfallpunkt für die folgenden Module ist.
 
 ---
 

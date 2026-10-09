@@ -8,9 +8,8 @@ Nur Vorhaben, nach Priorität.
 - Rollback ja/nein je Modul in der Bilanz (U6)
 
 ## 3. Sicherung als Sperre
-- fullbackup: rc 10 (kein Anker) / 11 (Teilsicherung) statt nur 0/1
-- fullbackup: `--reparieren` (Ziel prüfen, Freigabe neu einhängen)
 - Pause in die Meldung (U7) aufnehmen
+- Lauf mit gescheiterter Sicherung einmal echt auf dem Gerät auslösen (NAS kurz weg)
 
 ## 4. Meldung
 - Shell-Meldung über `profile.d` bis zur Quittung (U7)

@@ -13,5 +13,7 @@ jobs:
         run: for f in uuo modules/*.sh pc/*.sh tests/*.sh; do bash -n "$f"; done
       - name: Tests
         run: bash tests/test_uuo.sh
+      - name: Tests Sicherungsmodul
+        run: bash tests/test_fullbackup_rc.sh
       - name: Gegenprobe
         run: bash tests/gegenprobe_uuo.sh

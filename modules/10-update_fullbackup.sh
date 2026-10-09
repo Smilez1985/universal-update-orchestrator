@@ -3,6 +3,15 @@
 # uuo-fassung: 0.0.1
 # uuo-projekt: uuo
 # uuo-rolle:   sicherung
+#
+# Exitcodes (DESIGN §4):
+#   0   Sicherung steht (Datenstand; Vollimage, falls faellig)
+#   10  KEIN Rollback-Anker: Datenstand nicht geschrieben (Vorpruefung,
+#       NAS, Snapshots oder Archiv gescheitert). uuo wartet, ruft
+#       --reparieren und versucht es erneut; danach pausiert es.
+#   11  Teilsicherung: Datenstand steht, das faellige Vollimage nicht.
+#   --reparieren: Ziel pruefen und wiederherstellen (Port 445, Share neu
+#       einhaengen, Probedatei schreiben/lesen). 0 = Ziel ist wieder da.
 # ---------------------------------------------------------------------------
 # Modul: fullbackup -- zwei Sicherungen in einem Modul
 #
@@ -536,16 +545,32 @@ image_uebertragen() {
     return 0
 }
 
+# ============================== Reparatur ==================================
+# Aufruf durch uuo nach rc 10 (DESIGN U5). Prueft das Ziel so, wie die
+# Uebertragung es braucht, und haengt den Share neu ein. Der Cleanup haengt
+# ihn danach wieder aus -- ein Backup-Ziel bleibt nicht dauerhaft gemountet.
+if [ "${1:-}" = "--reparieren" ]; then
+    log "Reparatur: Ziel //${NAS_HOST}/${NAS_SHARE} pruefen"
+    pruefe_werkzeuge || { log_err "Reparatur: Vorpruefung scheitert -- das ist kein Netzproblem, bitte Konfiguration pruefen"; exit 1; }
+    if nas_verbindungstest; then
+        log_ok "Reparatur: Ziel erreichbar, Share eingehaengt, Probedatei geschrieben/gelesen"
+        exit 0
+    fi
+    log_err "Reparatur: Ziel weiterhin nicht nutzbar"
+    nas_erreichbar || true
+    exit 1
+fi
+
 # ============================== Hauptlauf ==================================
 log "Sicherung: Datenstand immer, Vollimage nur bei Systemaenderung"
 
-pruefe_werkzeuge || { log_err "Vorpruefung fehlgeschlagen -- Modul bricht ab"; exit 1; }
+pruefe_werkzeuge || { log_err "Vorpruefung fehlgeschlagen -- kein Rollback-Anker"; exit 10; }
 
 IMG="${WORK_DIR}/${IMG_NAME}"
 
 if [ "$DRY_RUN" = "1" ]; then
     log "TROCKENLAUF -- es wird nichts eingehaengt, angelegt oder geschrieben"
-    nas_erreichbar || { log_err "Trockenlauf: Ziel nicht erreichbar"; exit 1; }
+    nas_erreichbar || { log_err "Trockenlauf: Ziel nicht erreichbar"; exit 10; }
     STAND_NEU="$(vollimage_noetig)" && NOETIG=1 || NOETIG=0
     log "    Datenstand:     ${DATA_DIR}  (immer, Historie ${DATA_KEEP})"
     log "    Vollimage:      ${FULL_DIR}  (Historie ${FULL_KEEP}) -- diesmal $([ "$NOETIG" = "1" ] && echo "FAELLIG" || echo "nicht noetig")"
@@ -555,11 +580,11 @@ if [ "$DRY_RUN" = "1" ]; then
     exit 0
 fi
 
-nas_mounten  || { log_err "Ohne NAS kein Backup -- Modul bricht ab"; exit 1; }
-db_snapshots || exit 1
+nas_mounten  || { log_err "Ohne NAS kein Backup -- kein Rollback-Anker"; exit 10; }
+db_snapshots || { log_err "Datenbank-Snapshots gescheitert -- kein Rollback-Anker"; exit 10; }
 
 # ---- 1. Datenstand: laeuft immer ----
-datenstand_sichern || { log_err "Datenstand fehlgeschlagen"; exit 1; }
+datenstand_sichern || { log_err "Datenstand fehlgeschlagen -- kein Rollback-Anker"; exit 10; }
 
 # ---- 2. Braucht es ein Vollimage? ----
 STAND_NEU="$(vollimage_noetig)" && NOETIG=1 || NOETIG=0
@@ -572,18 +597,20 @@ fi
 # ---- 3. Vollimage ----
 IMG_NEU=0
 image_gueltig "$IMG" || IMG_NEU=1
-image_anlegen "$IMG"               || exit 1
-image_einhaengen "$IMG" "$IMG_NEU" || exit 1
-system_rsyncen                     || exit 1
-db_einspielen                      || exit 1
-image_pruefen || { log_err "Image ist unplausibel -- es wird NICHT uebertragen"; exit 1; }
+# Ab hier steht der Datenstand: Scheitern heisst Teilsicherung (rc 11).
+teil() { log_warn "Vollimage gescheitert ($1) -- Datenstand steht, Teilsicherung"; exit 11; }
+image_anlegen "$IMG"               || teil "anlegen"
+image_einhaengen "$IMG" "$IMG_NEU" || teil "einhaengen"
+system_rsyncen                     || teil "rsync"
+db_einspielen                      || teil "Datenbanken"
+image_pruefen || { log_err "Image ist unplausibel -- es wird NICHT uebertragen"; teil "Pruefung"; }
 
 sudo umount "$BOOT_MNT" 2>/dev/null && BOOT_MNT=""
 sudo umount "$IMG_MNT"  2>/dev/null && IMG_MNT=""
 sync
 sudo losetup -d "$LOOPDEV" 2>/dev/null && LOOPDEV=""
 
-image_uebertragen "$IMG" || exit 1
+image_uebertragen "$IMG" || teil "Uebertragung"
 
 # Systemstand erst jetzt fortschreiben -- ein gescheiterter Lauf soll beim
 # naechsten Mal wieder als faellig gelten.
