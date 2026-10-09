@@ -1,0 +1,26 @@
+#!/bin/bash
+# alle.sh -- die ganze Testsuite in einem Lauf, wie die CI.
+# Gedacht fuer den abgekoppelten Lauf ueber ci-klingel (Regel: auf Tests
+# wird nie im Turn gewartet):
+#   sh ci-klingel.sh lokal uuo-<stempel> -- bash tests/alle.sh
+# rc = Zahl der gescheiterten Stufen.
+
+HIER="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd -- "$HIER/.." || exit 2
+rot=0
+stufe() {  # stufe <name> <befehl...>
+    local n="$1"; shift
+    if out="$("$@" 2>&1)"; then
+        echo "ok    $n: $(printf '%s\n' "$out" | tail -n1)"
+    else
+        echo "ROT   $n"; printf '%s\n' "$out" | grep -E '^(ROT|UNBELEGT|SYNTAX)' | head -20
+        rot=$((rot + 1))
+    fi
+}
+syntax() { local f r=0; for f in uuo modules/*.sh pc/*.sh tests/*.sh templates/*.sh; do bash -n "$f" || { echo "SYNTAX $f"; r=1; }; done; echo "bash -n"; return $r; }
+stufe Syntax       syntax
+stufe uuo          bash tests/test_uuo.sh
+stufe fullbackup   bash tests/test_fullbackup_rc.sh
+stufe Gegenprobe   bash tests/gegenprobe_uuo.sh
+echo "--- $rot Stufe(n) rot"
+exit "$rot"

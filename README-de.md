@@ -73,7 +73,7 @@ zuerst), `--ohne-sicherung`, `--liste`, `--version`, `--freigeben`
 `--quittieren` (Meldung beim Anmelden als gelesen markieren). Läuft uuo schon,
 endet ein zweiter Aufruf mit rc 75.
 
-Tests: `bash tests/test_uuo.sh`, Gegenprobe `bash tests/gegenprobe_uuo.sh`.
+Tests: `bash tests/alle.sh` (Syntax, Tests, Gegenprobe; rc = Zahl roter Stufen).
 
 ## Dokumente
 

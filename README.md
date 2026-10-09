@@ -71,7 +71,7 @@ pause after a failed backup, rc 10), `--quittieren` (marks the login
 notice as read). If uuo is already running, a
 second call exits with rc 75.
 
-Tests: `bash tests/test_uuo.sh`, counter-check `bash tests/gegenprobe_uuo.sh`.
+Tests: `bash tests/alle.sh` (syntax, tests, counter-check; rc = number of failed stages).
 
 ## Documents
 
