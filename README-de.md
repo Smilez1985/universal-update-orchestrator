@@ -3,9 +3,9 @@
 *English version: [README.md](README.md)*
 
 **Status: Pre-Alpha, ohne Tag** (Fassung in `VERSION`). Das Repo enthält
-Design, Roadmap und Changelog sowie Orchestrator, Bibliothek und die
-mitgelieferten Module. Diese sind aus einer laufenden Update-Routine
-übernommen und variablisiert. Installer, Vorlagen und Tests fehlen noch
+Design, Roadmap und Changelog sowie Orchestrator, Bibliothek, die
+mitgelieferten Module und Tests. Diese sind aus einer laufenden Update-Routine
+übernommen und variablisiert. Installer und Vorlagen fehlen noch
 (siehe [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ---
@@ -67,9 +67,11 @@ DRY_RUN=1 MODULES="system" bash uuo
 bash uuo                           # scharf
 ```
 
-Heute ruft der Orchestrator noch `update_<name>.sh` über eine feste
-Liste auf. Die Erkennung über `NN-<name>.sh` ist der nächste Schritt
-(ROADMAP 2).
+Weitere Schalter: `--nur caddy,system` (die Sicherung läuft trotzdem
+zuerst), `--ohne-sicherung`, `--liste`, `--version`. Läuft uuo schon,
+endet ein zweiter Aufruf mit rc 75.
+
+Tests: `bash tests/test_uuo.sh`, Gegenprobe `bash tests/gegenprobe_uuo.sh`.
 
 ## Dokumente
 

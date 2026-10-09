@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# uuo-modul:   fullbackup
+# uuo-fassung: 0.0.1
+# uuo-projekt: uuo
+# uuo-rolle:   sicherung
 # ---------------------------------------------------------------------------
 # Modul: fullbackup -- zwei Sicherungen in einem Modul
 #

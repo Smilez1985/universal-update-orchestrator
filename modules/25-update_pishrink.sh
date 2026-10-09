@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# uuo-modul:   pishrink
+# uuo-fassung: 0.0.1
+# uuo-projekt: uuo
 # ---------------------------------------------------------------------------
 # Modul: pishrink -- haelt das Verkleinerungswerkzeug aktuell
 #

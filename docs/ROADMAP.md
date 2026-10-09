@@ -2,15 +2,10 @@
 
 Nur Vorhaben, nach Priorität.
 
-## 1. Gerüst
-- `git init`, ci/ und Tests wie woa-l
-- Modulvorlagen unter `templates/` (siehe 8)
 
 ## 2. Kern
-- `uuo`: Modulerkennung `NN-<name>.sh` mit Protokoll der nicht erkannten Dateien (U1–U3)
-- Auswahl `--nur` ohne Umgehen der Sicherung; `MODULES=` weiter lesbar (U4)
-- Sperre im Skript (flock)
-- Protokoll mit Kopf, Laufzeit je Modul und Bilanz (U6); logrotate-Regel
+- logrotate-Regel (U6)
+- Rollback ja/nein je Modul in der Bilanz (U6)
 
 ## 3. Sicherung als Sperre
 - fullbackup: rc 10 (kein Anker) / 11 (Teilsicherung) statt nur 0/1
@@ -32,7 +27,6 @@ Nur Vorhaben, nach Priorität.
 - `--zustand` in den Bestandsmodulen, Zustandstabelle am Laufende (U9)
 
 ## 7. Mitgelieferte Module (E9)
-- Modulkopf (U3) in fullbackup, system, pishrink
 - pishrink-Modul legt pishrink fürs PC-Teil neben die Sicherung
 - `pihole-shrink.sh`: pishrink aus dem pishrink-Modul statt eigenem Download
 

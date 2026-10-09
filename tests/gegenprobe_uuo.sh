@@ -1,0 +1,62 @@
+#!/bin/bash
+# gegenprobe_uuo.sh -- belegt, dass test_uuo.sh die Regeln wirklich prueft.
+# Je Mutation wird ./uuo an EINER Stelle verfaelscht; der genannte Test muss
+# rot werden. Greift die Mutation nicht (Datei unveraendert), gilt sie als
+# unbelegt -- sonst saehe eine wirkungslose Mutation wie bestanden aus.
+
+set -u
+HIER="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ORIG="${HIER}/../uuo"
+TMPBASIS="${TMPDIR:-/tmp}"
+[ -d "$TMPBASIS" ] && [ -w "$TMPBASIS" ] || TMPBASIS=/tmp
+W="$(mktemp -d "${TMPBASIS}/uuo-gp.XXXXXX")" || exit 2
+[ -n "$W" ] && [ -d "$W" ] || exit 2
+trap 'rm -rf "$W"' EXIT
+
+belegt=0; unbelegt=0
+# mut <kennung> <erwarteter roter Test> <python-ersetzung: alt> <neu>
+mut() {
+    local k="$1" t="$2" alt="$3" neu="$4" m="$W/uuo-$1"
+    python3 - "$ORIG" "$m" "$alt" "$neu" <<'X'
+import sys
+s = open(sys.argv[1]).read()
+open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4], 1))
+X
+    if cmp -s "$ORIG" "$m"; then
+        echo "UNBELEGT $k -- Mutation griff nicht"; unbelegt=$((unbelegt+1)); return
+    fi
+    mkdir -p "$W/$k/tests" "$W/$k/modules"
+    cp "$HIER/test_uuo.sh" "$W/$k/tests/"; cp "$HIER/../modules/lib_common.sh" "$W/$k/modules/"
+    if bash "$W/$k/tests/test_uuo.sh" "$m" 2>&1 | grep -q "^ROT   $t"; then
+        echo "belegt   $k -> $t rot"; belegt=$((belegt+1))
+    else
+        echo "UNBELEGT $k -- $t blieb gruen"; unbelegt=$((unbelegt+1))
+    fi
+}
+
+mut m1 "T1 Reihenfolge"            '| LC_ALL=C sort)'                          '| LC_ALL=C sort -r)'
+mut m2 "T2 nur echte Module"       '[ -f "$f" ] && [ -x "$f" ]'              '[ -f "$f" ]'
+mut m3 "T2 nicht ausfuehrbares"    'folgt dem Namensschema, ist aber nicht'   'folgt dem Schema, ist aber nicht'
+mut m4 "T3 rc = Zahl"              'failed=$((failed + 1))
+    fi
+done
+
+log "=== Zusammenfassung ==="'  'failed=1
+    fi
+done
+
+log "=== Zusammenfassung ==="'
+mut m5 "T4 --nur mit Sicherung"    'WAHL+=("$i")
+        fi
+    fi'                       ':
+        fi
+    fi'
+mut m6 "T5 MODULES="               'NUR="$MODULES"'                           'NUR=""'
+mut m7 "T8 unbekanntes Modul"      'results+=("${e}: FEHLT")
+            failed=$((failed + 1))' 'results+=("${e}: FEHLT")'
+mut m8 "T9 Sperre"                 'if ! flock -n 9; then'                    'if false; then'
+mut m9 "T7 Auswahl ueber Dateinamen" '|| [ "$e" = "${b%.sh}" ]'              ''
+
+echo "---"
+echo "$belegt belegt, $unbelegt unbelegt"
+[ "$unbelegt" -eq 0 ]

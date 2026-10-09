@@ -14,3 +14,12 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - PC-Teil `pc/` zum Verkleinern des Abbilds unter WSL
 - Vorlage für den Cron-Eintrag
 - README auf Deutsch und Englisch
+- `uuo` erkennt Module am Dateinamen `NN-<name>.sh`, ohne Liste, und nennt im Protokoll, was es nicht als Modul erkennt
+- `--nur`, `--ohne-sicherung`, `--trocken`, `--liste`, `--version`
+- Sperre im Orchestrator selbst; ein zweiter Lauf endet mit rc 75
+- Protokollkopf mit Fassung, Rechner, Aufrufart sowie Laufzeit je Modul und gesamt
+- Modulkopf (`uuo-modul`, `uuo-fassung`, `uuo-projekt`, `uuo-rolle`) in den mitgelieferten Modulen
+- Tests mit Gegenprobe und CI
+
+### Geändert
+- Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`

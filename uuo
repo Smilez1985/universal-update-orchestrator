@@ -1,59 +1,220 @@
 #!/bin/bash
-# update_orchestrator.sh -- Ablaufsteuerung der Updateroutine (Pi Zero 2 W)
+# uuo -- universal update orchestrator: Ablaufsteuerung
 # Installiert unter ${UUO_HOME}/uuo (siehe install.sh)
 #
-# Ruft die Module der Reihe nach auf und laeuft WEITER, wenn eines scheitert.
-# Exit-Code = Anzahl der gescheiterten Module (0 = alles sauber).
+# Liest das Modulverzeichnis und fuehrt jedes Modul `NN-<name>.sh` in der
+# Reihenfolge des Dateinamens aus (DESIGN U1). Ein gescheitertes Modul
+# beendet die Kette nicht. Exitcode = Anzahl der gescheiterten Module.
 #
 # Aufruf:
-#   bash update_orchestrator.sh              scharf
-#   DRY_RUN=1 bash update_orchestrator.sh    Trockenlauf, aendert nichts
-#   MODULES="system caddy" bash ...          nur bestimmte Module
+#   uuo                          scharf
+#   uuo --trocken                Trockenlauf, aendert nichts (= DRY_RUN=1)
+#   uuo --nur system,caddy       nur diese Module; die Sicherung laeuft trotzdem
+#   uuo --nur caddy --ohne-sicherung   ausdruecklich ohne Sicherung (WARNUNG)
+#   uuo --liste                  erkannte Module zeigen, nichts ausfuehren
+#   uuo --version
+#   MODULES="system caddy" uuo   wie --nur (Bestand)
 #
-# Hintergrund und Begruendungen: BEFUNDE-Updateroutine.md
+# Exitcodes: 0 alles sauber, N = Zahl gescheiterter Module,
+#            2 Aufruffehler, 75 laeuft schon (Sperre belegt).
+#
+# Begruendungen: docs/DESIGN.md
 
 set -uo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-MODULE_DIR="${MODULE_DIR:-${SCRIPT_DIR}/modules}"
-export LOG_FILE="${LOG_FILE:-/mnt/dietpi_userdata/logs/dietpi_safe_sync.log}"
-export BACKUP_DIR="${BACKUP_DIR:-/var/backups/manual_bins}"
-export DRY_RUN="${DRY_RUN:-0}"
+UUO_SELBST="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+# --- Konfiguration: Vorgaben im Code, die Konfigdatei ueberschreibt ---------
+UUO_CONF="${UUO_CONF:-/etc/uuo/uuo.conf}"
+if [ -r "$UUO_CONF" ]; then
+    # shellcheck source=/dev/null
+    source "$UUO_CONF"
+fi
+UUO_HOME="${UUO_HOME:-$UUO_SELBST}"
+UUO_MODULE_DIR="${UUO_MODULE_DIR:-${MODULE_DIR:-${UUO_HOME}/modules}}"
+UUO_LOG_FILE="${UUO_LOG_FILE:-${LOG_FILE:-/mnt/dietpi_userdata/logs/dietpi_safe_sync.log}}"
+UUO_BACKUP_DIR="${UUO_BACKUP_DIR:-${BACKUP_DIR:-/var/backups/manual_bins}}"
+UUO_DRY_RUN="${UUO_DRY_RUN:-${DRY_RUN:-0}}"
+UUO_TMP="${UUO_TMP:-/var/tmp}"
+UUO_LOCK="${UUO_LOCK:-/tmp/updateroutine.lock}"
+
+fassung() {
+    local f
+    for f in "${UUO_HOME}/VERSION" "${UUO_SELBST}/VERSION"; do
+        [ -r "$f" ] && { head -n1 "$f"; return; }
+    done
+    echo "unbekannt"
+}
+
+# --- Argumente -------------------------------------------------------------
+NUR=""
+OHNE_SICHERUNG=0
+NUR_LISTE=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --trocken)         UUO_DRY_RUN=1 ;;
+        --nur)             shift; [ $# -gt 0 ] || { echo "uuo: --nur braucht Module" >&2; exit 2; }
+                           NUR="$1" ;;
+        --nur=*)           NUR="${1#--nur=}" ;;
+        --ohne-sicherung)  OHNE_SICHERUNG=1 ;;
+        --liste)           NUR_LISTE=1 ;;
+        --version)         echo "uuo $(fassung)"; exit 0 ;;
+        -h|--help)         sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *)                 echo "uuo: unbekanntes Argument: $1 (siehe --help)" >&2; exit 2 ;;
+    esac
+    shift
+done
+# Bestand: MODULES="a b" bedeutet dasselbe wie --nur a,b (DESIGN U4)
+if [ -z "$NUR" ] && [ -n "${MODULES:-}" ]; then
+    NUR="$MODULES"
+fi
+NUR="$(echo "$NUR" | tr ',' ' ')"
+
+# Bestandsmodule lesen die alten Namen, neue die UUO_-Namen (DESIGN §4).
+export UUO_HOME UUO_LOG_FILE UUO_BACKUP_DIR UUO_DRY_RUN UUO_TMP
+export LOG_FILE="$UUO_LOG_FILE" BACKUP_DIR="$UUO_BACKUP_DIR" DRY_RUN="$UUO_DRY_RUN"
+
+if [ ! -r "${UUO_MODULE_DIR}/lib_common.sh" ]; then
+    echo "uuo: Bibliothek fehlt: ${UUO_MODULE_DIR}/lib_common.sh" >&2
+    exit 2
+fi
+
+# --- Erkennung (DESIGN U1-U3) ----------------------------------------------
+# kopf_wert <datei> <schluessel>: Wert aus den ersten 20 Zeilen, z. B.
+#   # uuo-modul:   system
+kopf_wert() {
+    head -n 20 -- "$1" 2>/dev/null \
+        | sed -n "s/^#[[:space:]]*uuo-$2:[[:space:]]*\([^[:space:]]*\).*/\1/p" \
+        | head -n1
+}
+
+# Name ohne Kopf: aus dem Dateinamen, "NN-" und ein fuehrendes "update_" weg.
+name_aus_datei() {
+    local b="${1##*/}"
+    b="${b%.sh}"; b="${b#[0-9][0-9]-}"; b="${b#update_}"
+    echo "$b"
+}
+
+declare -a M_DATEI=() M_NAME=() M_FASSUNG=() M_PROJEKT=() M_ROLLE=() FREMD=()
+erkennen() {
+    local f b
+    while IFS= read -r f; do
+        b="${f##*/}"
+        if [[ "$b" =~ ^[0-9]{2}-[a-z0-9_-]+\.sh$ ]] && [ -f "$f" ] && [ -x "$f" ]; then
+            M_DATEI+=("$f")
+            local n; n="$(kopf_wert "$f" modul)"
+            M_NAME+=("${n:-$(name_aus_datei "$f")}")
+            M_FASSUNG+=("$(kopf_wert "$f" fassung)")
+            M_PROJEKT+=("$(kopf_wert "$f" projekt)")
+            M_ROLLE+=("$(kopf_wert "$f" rolle)")
+        else
+            FREMD+=("$b")
+        fi
+    done < <(find "$UUO_MODULE_DIR" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -print | LC_ALL=C sort)
+}
+erkennen
+
+# Stimmt <eingabe> mit Modul i ueberein? uuo-modul, abgeleiteter Name oder
+# Dateiname ohne .sh (DESIGN U4: beide Schreibweisen).
+passt() {
+    local e="$1" i="$2" b="${M_DATEI[$2]##*/}"
+    [ "$e" = "${M_NAME[$i]}" ] || [ "$e" = "${b%.sh}" ] || [ "$e" = "$(name_aus_datei "$b")" ]
+}
+
+if [ "$NUR_LISTE" = "1" ]; then
+    for i in "${!M_DATEI[@]}"; do
+        printf '%-28s %-14s fassung=%-8s projekt=%-8s %s\n' "${M_DATEI[$i]##*/}" "${M_NAME[$i]}" \
+            "${M_FASSUNG[$i]:--}" "${M_PROJEKT[$i]:--}" "${M_ROLLE[$i]:+rolle=${M_ROLLE[$i]}}"
+    done
+    for b in "${FREMD[@]}"; do printf '%-28s (kein Modul)\n' "$b"; done
+    exit 0
+fi
+
+# --- Sperre im Skript, nicht nur im Cron-Eintrag (DESIGN §7) ----------------
+exec 9>>"$UUO_LOCK" || { echo "uuo: Sperrdatei nicht schreibbar: $UUO_LOCK" >&2; exit 2; }
+if ! flock -n 9; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - [ORCHESTRATOR] WARNUNG uuo laeuft bereits (Sperre ${UUO_LOCK}) -- dieser Aufruf endet" >>"$UUO_LOG_FILE" 2>/dev/null
+    echo "uuo: laeuft bereits (Sperre ${UUO_LOCK})" >&2
+    exit 75
+fi
 
 LOG_TAG="ORCHESTRATOR"
 # shellcheck source=modules/lib_common.sh
-source "${MODULE_DIR}/lib_common.sh"
+source "${UUO_MODULE_DIR}/lib_common.sh"
 
-# Reihenfolge: fullbackup ganz vorn -- es ist der Rollback-Ankerpunkt fuer
-# alles, was danach kommt, und muss den Stand VOR dem ersten Update haben.
-# Danach system (aktuelle Paketliste fuer die Gates), dann die Module mit
-# eigenem Binary-Tausch, die jeweils zusaetzlich sichern, was sie anfassen.
-MODULES="${MODULES:-fullbackup system pihole vaultwarden caddy headscale briefkasten}"
+# --- Kopf (DESIGN U6) ------------------------------------------------------
+distro="$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-}")"
+if [ -t 0 ]; then aufruf="Hand"; else aufruf="cron/ohne Terminal"; fi
+log "=== uuo $(fassung) gestartet ==="
+log "    Zeit:     $(date '+%Y-%m-%d %H:%M:%S %Z (%z)')"
+log "    Rechner:  $(hostname 2>/dev/null || echo unbekannt), ${distro:-Distribution unbekannt}, $(uname -m)"
+log "    Benutzer: $(id -un 2>/dev/null || echo unbekannt), Aufruf: ${aufruf}"
+log "    Optionen: trocken=${UUO_DRY_RUN} nur=${NUR:-alle} ohne-sicherung=${OHNE_SICHERUNG}"
+[ "$UUO_DRY_RUN" = "1" ] && log "TROCKENLAUF -- es wird nichts veraendert"
 
-log "=== Updateroutine gestartet ==="
-[ "$DRY_RUN" = "1" ] && log "TROCKENLAUF -- es wird nichts veraendert"
-log "Module: ${MODULES}"
-
-failed=0
-declare -a results=()
-
-for mod in $MODULES; do
-    script="${MODULE_DIR}/update_${mod}.sh"
-    if [ ! -f "$script" ]; then
-        log_warn "Modul ${mod}: Datei fehlt (${script}) -- uebersprungen"
-        results+=("${mod}: FEHLT")
-        failed=$((failed + 1))
-        continue
+log "Erkannte Module (${#M_DATEI[@]}):"
+for i in "${!M_DATEI[@]}"; do
+    kopf="fassung=${M_FASSUNG[$i]:-?} projekt=${M_PROJEKT[$i]:-?}${M_ROLLE[$i]:+ rolle=${M_ROLLE[$i]}}"
+    [ -z "${M_FASSUNG[$i]}${M_PROJEKT[$i]}" ] && kopf="ohne Kopf"
+    log "    ${M_DATEI[$i]##*/}  (${M_NAME[$i]}, ${kopf})"
+done
+if [ "${#FREMD[@]}" -gt 0 ]; then
+    log "Nicht als Modul erkannt: ${FREMD[*]}"
+fi
+# Ausfuehrbar fehlt, Name passt aber: das ist fast immer ein Versehen.
+for b in "${FREMD[@]}"; do
+    if [[ "$b" =~ ^[0-9]{2}-[a-z0-9_-]+\.sh$ ]]; then
+        log_warn "${b} folgt dem Namensschema, ist aber nicht ausfuehrbar -- laeuft NICHT"
     fi
+done
 
-    log "--- Modul ${mod} ---"
-    if bash "$script"; then
-        log_ok "Modul ${mod} abgeschlossen"
-        results+=("${mod}: OK")
+# --- Auswahl (DESIGN U4) ---------------------------------------------------
+failed=0
+declare -a WAHL=() results=()
+for i in "${!M_DATEI[@]}"; do
+    if [ -z "$NUR" ]; then
+        WAHL+=("$i"); continue
+    fi
+    gewaehlt=0
+    for e in $NUR; do passt "$e" "$i" && gewaehlt=1; done
+    if [ "$gewaehlt" = "1" ]; then
+        WAHL+=("$i")
+    elif [ "${M_ROLLE[$i]}" = "sicherung" ]; then
+        if [ "$OHNE_SICHERUNG" = "1" ]; then
+            log_warn "Sicherung ${M_NAME[$i]} ausdruecklich abgeschaltet (--ohne-sicherung) -- kein Rollback-Anker"
+        else
+            log "Sicherung ${M_NAME[$i]} laeuft trotz Auswahl (abschalten nur mit --ohne-sicherung)"
+            WAHL+=("$i")
+        fi
+    fi
+done
+if [ -n "$NUR" ]; then
+    for e in $NUR; do
+        treffer=0
+        for i in "${!M_DATEI[@]}"; do passt "$e" "$i" && treffer=1; done
+        if [ "$treffer" = "0" ]; then
+            log_err "Modul ${e}: nicht gefunden in ${UUO_MODULE_DIR}"
+            results+=("${e}: FEHLT")
+            failed=$((failed + 1))
+        fi
+    done
+fi
+
+# --- Lauf ------------------------------------------------------------------
+start_gesamt=$SECONDS
+for i in "${WAHL[@]}"; do
+    name="${M_NAME[$i]}"
+    log "--- Modul ${name} (${M_DATEI[$i]##*/}) ---"
+    t0=$SECONDS
+    bash "${M_DATEI[$i]}"
+    rc=$?
+    dauer=$((SECONDS - t0))
+    if [ "$rc" -eq 0 ]; then
+        log_ok "Modul ${name} abgeschlossen (${dauer} s)"
+        results+=("${name}: OK (${dauer} s)")
     else
-        rc=$?
-        log_err "Modul ${mod} meldet Fehler (rc=${rc}) -- Kette laeuft weiter"
-        results+=("${mod}: FEHLER rc=${rc}")
+        log_err "Modul ${name} meldet Fehler (rc=${rc}, ${dauer} s) -- Kette laeuft weiter"
+        results+=("${name}: FEHLER rc=${rc} (${dauer} s)")
         failed=$((failed + 1))
     fi
 done
@@ -62,11 +223,12 @@ log "=== Zusammenfassung ==="
 for r in "${results[@]}"; do
     log "    ${r}"
 done
+log "    Laufzeit gesamt: $((SECONDS - start_gesamt)) s"
 
 if [ "$failed" -eq 0 ]; then
-    log_ok "Updateroutine vollstaendig durchgelaufen"
+    log_ok "uuo vollstaendig durchgelaufen"
 else
-    log_err "Updateroutine beendet -- ${failed} Modul(e) mit Fehler, siehe oben"
+    log_err "uuo beendet -- ${failed} Modul(e) mit Fehler, siehe oben"
 fi
 
 exit "$failed"

@@ -146,6 +146,9 @@ Exitcodes:
 | 10 | nur Sicherungsmodul: **kein Rollback-Anker** — Sicherung ganz gescheitert (U5) |
 | 11 | nur Sicherungsmodul: Teilsicherung steht (z. B. Datenstand ja, Vollimage nein). Kette läuft weiter, WARNUNG |
 
+Exitcodes des Orchestrators: 0 alles sauber, N = Zahl gescheiterter
+Module, 2 Aufruffehler, 75 läuft bereits (Sperre belegt).
+
 Optional: Ein Modul versteht `--reparieren` (U5) und `--zustand` (U9).
 Versteht es sie nicht, endet es mit rc ≠ 0 bzw. ohne Ausgabe — uuo
 wertet das als „kann ich nicht“, nicht als Fehler.

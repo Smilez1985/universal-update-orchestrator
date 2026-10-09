@@ -3,9 +3,9 @@
 *Deutsche Fassung: [README-de.md](README-de.md)*
 
 **Status: pre-alpha, untagged** (version in `VERSION`). This repository
-contains design, roadmap and changelog plus the orchestrator, library
-and bundled modules. These were imported from a running update routine
-and parameterised. Installer, templates and tests are still missing (see
+contains design, roadmap and changelog plus the orchestrator, library,
+bundled modules and tests. These were imported from a running update routine
+and parameterised. Installer and templates are still missing (see
 [docs/ROADMAP.md](docs/ROADMAP.md)). Design documents are in German.
 
 ---
@@ -65,8 +65,11 @@ DRY_RUN=1 MODULES="system" bash uuo
 bash uuo                           # live
 ```
 
-The orchestrator still calls `update_<name>.sh` from a fixed list.
-Discovery via `NN-<name>.sh` is the next step (ROADMAP 2).
+More switches: `--nur caddy,system` (the backup still runs first),
+`--ohne-sicherung`, `--liste`, `--version`. If uuo is already running, a
+second call exits with rc 75.
+
+Tests: `bash tests/test_uuo.sh`, counter-check `bash tests/gegenprobe_uuo.sh`.
 
 ## Documents
 
