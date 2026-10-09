@@ -67,7 +67,8 @@ bash uuo                           # live
 
 More switches: `--nur caddy,system` (the backup still runs first),
 `--ohne-sicherung`, `--liste`, `--version`, `--freigeben` (lifts the
-pause after a failed backup, rc 10). If uuo is already running, a
+pause after a failed backup, rc 10), `--quittieren` (marks the login
+notice as read). If uuo is already running, a
 second call exits with rc 75.
 
 Tests: `bash tests/test_uuo.sh`, counter-check `bash tests/gegenprobe_uuo.sh`.

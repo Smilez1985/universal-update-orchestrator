@@ -63,9 +63,18 @@ mut m13 "T13 pausiert"             'if [ -e "$PAUSE_MARKE" ]; then
     log_err "uuo ist PAUSIERT' 'if false; then
     log_err "uuo ist PAUSIERT'
 mut m14 "T14 --freigeben entfernt" 'if rm -f -- "$PAUSE_MARKE" 2>/dev/null ||' 'if true ||'
-mut m15 "T15 Teilsicherung: weiter" 'results+=("${name}: TEILSICHERUNG rc=11 (${dauer} s)")
-        continue'                  'results+=("${name}: TEILSICHERUNG rc=11 (${dauer} s)")'
+mut m15 "T15 Teilsicherung: weiter" 'teilsicherung=1
+        continue'                  'teilsicherung=1'
 mut m16 "T16 rc 10 ausserhalb"     'if [ "${M_ROLLE[$i]}" = "sicherung" ] && [ "$rc" -eq 10 ]; then' 'if [ "$rc" -eq 10 ]; then'
+
+mut m17 "T18 Shell-Meldung"        'if zustand_schreiben "$MELDUNG" "$neu"; then' 'if true; then'
+mut m18 "T18 Melder mit Betreff"   'bash "$m" "$betreff" "$text"; rc=$?'   'rc=0'
+mut m19 "T19 Melderfehler"         'log_err "Melder ${b} scheitert'        'log "Melder ${b} scheitert'
+mut m20 "T20 Wiederholung im Protokoll" 'grep -qxF -- "$f" "$FEHLERSTAND"'  'false'
+mut m21 "T21 anderer rc"           'grep -qxF -- "$f" "$FEHLERSTAND"'      'grep -q -- "${f% *}" "$FEHLERSTAND"'
+mut m22 "T22 --quittieren"         'if rm -f -- "$MELDUNG" 2>/dev/null ||' 'if true ||'
+mut m23 "T23 Pause in der Meldung" 'melden "uuo: PAUSIERT -- Sicherung gescheitert" "$t";' ':;'
+mut m24 "T17 Erfolg meldet nichts" 'if [ "$failed" -gt 0 ] || [ "$teilsicherung" = "1" ]; then' 'if true; then'
 
 echo "---"
 echo "$belegt belegt, $unbelegt unbelegt"

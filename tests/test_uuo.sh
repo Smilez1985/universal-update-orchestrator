@@ -196,6 +196,67 @@ attrappe 30-update_c.sh c 0
 lauf
 [ "$(spur)" = "a b c" ] && [ "$RC" = "1" ]; pruef "T16 rc 10 ausserhalb der Sicherung pausiert nicht" $? "rc=$RC spur='$(spur)'"
 
+# --- Meldung (DESIGN U7) ---------------------------------------------------
+melder() {  # melder <datei> <rc>: schreibt Betreff in die Spur
+    mkdir -p "$(dirname "$M")/melder"
+    printf '#!/bin/bash\necho "melder:$1" >> "%s"\nexit %s\n' "$SPUR" "$2" >"$(dirname "$M")/melder/$1"
+    chmod 755 "$(dirname "$M")/melder/$1"
+}
+mlauf() { UUO_MELDER_DIR="$(dirname "$M")/melder" lauf "$@"; }
+MELD() { echo "$(dirname "$M")/state/meldung"; }
+
+# T17 Erfolg: keine Meldung
+aufbau t17
+attrappe 10-update_a.sh a 0
+melder 50-test.sh 0
+mlauf
+[ ! -e "$(MELD)" ] && ! grep -q 'melder:' "$SPUR"; pruef "T17 Erfolg meldet nichts" $?
+
+# T18 Fehler: Shell-Meldung + Melder
+aufbau t18
+attrappe 10-update_a.sh a 0
+attrappe 20-update_b.sh b 4
+melder 50-test.sh 0
+mlauf
+grep -q 'b: FEHLER rc=4' "$(MELD)" 2>/dev/null; pruef "T18 Shell-Meldung nennt Modul und rc" $?
+grep -q 'melder:uuo: 1 Modul(e) mit Fehler' "$SPUR"; pruef "T18 Melder mit Betreff aufgerufen" $?
+
+# T19 gescheiterter Melder: im Protokoll, Shell-Meldung bleibt
+aufbau t19
+attrappe 10-update_a.sh a 3
+melder 50-kaputt.sh 1
+mlauf
+grep -q 'FEHLER  Melder 50-kaputt.sh scheitert (rc=1)' "$LOG" && [ -s "$(MELD)" ]; pruef "T19 Melderfehler im Protokoll, Meldung bleibt" $?
+
+# T20 gleicher Fehler zweimal in Folge wird benannt
+aufbau t20
+attrappe 10-update_a.sh a 5
+mlauf
+: >"$LOG"; mlauf
+grep -q 'Modul a scheitert zum zweiten Mal in Folge mit rc=5' "$LOG"; pruef "T20 Wiederholung im Protokoll" $?
+grep -q 'ZUM ZWEITEN MAL IN FOLGE: a rc=5' "$(MELD)"; pruef "T20 Wiederholung in der Meldung" $?
+
+# T21 anderer rc ist keine Wiederholung
+attrappe 10-update_a.sh a 6
+: >"$LOG"; mlauf
+! grep -q 'zum zweiten Mal' "$LOG"; pruef "T21 anderer rc ist keine Wiederholung" $?
+
+# T22 --quittieren entfernt die Meldung
+mlauf --quittieren
+[ "$RC" = "0" ] && [ ! -e "$(MELD)" ]; pruef "T22 --quittieren" $? "rc=$RC"
+
+# T23 Pause wird gemeldet
+aufbau t23
+sich_attrappe "10 10 10"
+mlauf
+grep -q 'PAUSIERT -- Sicherung gescheitert' "$(MELD)" 2>/dev/null; pruef "T23 Pause in der Meldung" $?
+
+# T24 Anmelde-Skript zeigt die Meldung, und ohne Meldung nichts
+out="$(UUO_STATE="$W/t23/state" bash -c ". '${HIER}/../templates/uuo-meldung.sh'")"
+echo "$out" | grep -q 'PAUSIERT'; pruef "T24 Anmelde-Skript zeigt die Meldung" $?
+out="$(UUO_STATE="$W/leer" bash -c ". '${HIER}/../templates/uuo-meldung.sh'")"
+[ -z "$out" ]; pruef "T24 ohne Meldung keine Ausgabe" $?
+
 echo "---"
 echo "$ok ok, $rot rot"
 [ "$rot" -eq 0 ]

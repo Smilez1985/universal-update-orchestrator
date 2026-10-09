@@ -8,13 +8,10 @@ Nur Vorhaben, nach Priorität.
 - Rollback ja/nein je Modul in der Bilanz (U6)
 
 ## 3. Sicherung als Sperre
-- Pause in die Meldung (U7) aufnehmen
 - Lauf mit gescheiterter Sicherung einmal echt auf dem Gerät auslösen (NAS kurz weg)
 
 ## 4. Meldung
-- Shell-Meldung über `profile.d` bis zur Quittung (U7)
-- Melderverzeichnis `melder/`; Melder für woa-l (liegt bei woa-l)
-- Wiederholter gleicher Fehler wird gemeldet
+- Melder für woa-l (liegt bei woa-l, `melder/50-woa-l.sh`)
 
 ## 5. Installer / Uninstaller
 - `install.sh` idempotent mit `--dry-run`, VERSION ins System (U11)

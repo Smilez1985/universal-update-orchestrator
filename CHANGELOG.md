@@ -22,6 +22,9 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Scheitert die Sicherung ohne Rollback-Anker, wartet uuo, ruft die Reparatur des Moduls auf und versucht es erneut; danach pausiert es alle Updates
 - `uuo --freigeben` hebt die Pause auf
 - Das Sicherungsmodul meldet rc 10 ohne Rollback-Anker und rc 11 bei Teilsicherung und kennt `--reparieren`
+- Meldung bei Fehler, Teilsicherung und Pause: erscheint beim Anmelden in der Shell, bis sie mit `uuo --quittieren` quittiert ist
+- Meldewege als Dateien im Verzeichnis `melder/`, wie die Module
+- Scheitert ein Modul zweimal in Folge mit demselben Fehler, wird das eigens gemeldet
 
 ### Geändert
 - Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`

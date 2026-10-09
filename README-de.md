@@ -69,7 +69,8 @@ bash uuo                           # scharf
 
 Weitere Schalter: `--nur caddy,system` (die Sicherung läuft trotzdem
 zuerst), `--ohne-sicherung`, `--liste`, `--version`, `--freigeben`
-(hebt die Pause nach gescheiterter Sicherung auf, rc 10). Läuft uuo schon,
+(hebt die Pause nach gescheiterter Sicherung auf, rc 10),
+`--quittieren` (Meldung beim Anmelden als gelesen markieren). Läuft uuo schon,
 endet ein zweiter Aufruf mit rc 75.
 
 Tests: `bash tests/test_uuo.sh`, Gegenprobe `bash tests/gegenprobe_uuo.sh`.

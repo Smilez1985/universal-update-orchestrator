@@ -239,16 +239,27 @@ woa-l legt `50-woa-l.sh` (Post über den Briefkasten). Damit kennt uuo
 woa-l nicht, und woa-l bearbeitet keine Liste.
 
 **Immer vorhanden, unabhängig von Meldern:** Die Meldung wird nach
-`$UUO_STATE/meldung` geschrieben, und `/etc/profile.d/uuo-meldung.sh`
-zeigt sie bei jeder Anmeldung in der Shell, bis sie quittiert ist
-(`uuo quittieren`). So erscheint sie auch nach einem Neustart beim
+`$UUO_STATE/meldung` geschrieben. Eine offene Meldung wird nicht
+überschrieben, die neue kommt dazu. `uuo-meldung.sh` zeigt sie bei
+jeder Anmeldung in der Shell, bis sie quittiert ist
+(`uuo --quittieren`). So erscheint sie auch nach einem Neustart beim
 ersten Anmelden in der DietPi-Shell.
+
+Ort des Anmelde-Skripts: Auf DietPi `/etc/bashrc.d/` (gemessen: DietPi
+liest es aus `/etc/bash.bashrc` bei jeder interaktiven bash, auch ohne
+Login-Shell), sonst `/etc/profile.d/`.
+
+Wiederholung: uuo hält die Fehler des Laufs als `<modul> <rc>` in
+`$UUO_STATE/letzte-fehler`. Gleiches Modul mit gleichem rc im nächsten
+Lauf wird als „zum zweiten Mal in Folge“ gemeldet. Ein anderer rc ist
+eine neue Ursache, keine Wiederholung.
 
 Scheitert ein Melder, steht das im Protokoll, und die Shell-Meldung
 bleibt. Eine Meldung, die nirgends ankam, gilt nicht als gemeldet.
 
-*Ungeprüft:* ob DietPi einen eigenen Banner-Haken hat, der sich
-besser eignet als `profile.d`.
+Der DietPi-Banner (`dietpi-banner`) hat nur feste Bausteine und eigene
+Befehle über ein Menü; `/etc/bashrc.d/` ist der vorgesehene Ort für
+eigene Skripte.
 
 ---
 
