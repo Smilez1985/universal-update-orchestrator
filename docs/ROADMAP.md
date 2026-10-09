@@ -10,8 +10,7 @@ Nur Vorhaben, nach Priorität.
 ## 3. Sicherung als Sperre
 - fullbackup: rc 10 (kein Anker) / 11 (Teilsicherung) statt nur 0/1
 - fullbackup: `--reparieren` (Ziel prüfen, Freigabe neu einhängen)
-- uuo: warten → reparieren → erneut → pausieren + melden (U5)
-- `uuo --freigeben` hebt die Pause auf (U5)
+- Pause in die Meldung (U7) aufnehmen
 
 ## 4. Meldung
 - Shell-Meldung über `profile.d` bis zur Quittung (U7)

@@ -12,11 +12,13 @@
 #   uuo --nur system,caddy       nur diese Module; die Sicherung laeuft trotzdem
 #   uuo --nur caddy --ohne-sicherung   ausdruecklich ohne Sicherung (WARNUNG)
 #   uuo --liste                  erkannte Module zeigen, nichts ausfuehren
+#   uuo --freigeben              Pause nach gescheiterter Sicherung aufheben
 #   uuo --version
 #   MODULES="system caddy" uuo   wie --nur (Bestand)
 #
 # Exitcodes: 0 alles sauber, N = Zahl gescheiterter Module,
-#            2 Aufruffehler, 75 laeuft schon (Sperre belegt).
+#            2 Aufruffehler, 10 pausiert (Sicherung ohne Anker),
+#            75 laeuft schon (Sperre belegt).
 #
 # Begruendungen: docs/DESIGN.md
 
@@ -37,6 +39,10 @@ UUO_BACKUP_DIR="${UUO_BACKUP_DIR:-${BACKUP_DIR:-/var/backups/manual_bins}}"
 UUO_DRY_RUN="${UUO_DRY_RUN:-${DRY_RUN:-0}}"
 UUO_TMP="${UUO_TMP:-/var/tmp}"
 UUO_LOCK="${UUO_LOCK:-/tmp/updateroutine.lock}"
+UUO_STATE="${UUO_STATE:-/var/lib/uuo}"
+UUO_SICHERUNG_WARTEN_S="${UUO_SICHERUNG_WARTEN_S:-300}"
+UUO_SICHERUNG_VERSUCHE="${UUO_SICHERUNG_VERSUCHE:-3}"
+PAUSE_MARKE="${UUO_STATE}/pausiert"
 
 fassung() {
     local f
@@ -50,6 +56,7 @@ fassung() {
 NUR=""
 OHNE_SICHERUNG=0
 NUR_LISTE=0
+FREIGEBEN=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --trocken)         UUO_DRY_RUN=1 ;;
@@ -58,6 +65,7 @@ while [ $# -gt 0 ]; do
         --nur=*)           NUR="${1#--nur=}" ;;
         --ohne-sicherung)  OHNE_SICHERUNG=1 ;;
         --liste)           NUR_LISTE=1 ;;
+        --freigeben)       FREIGEBEN=1 ;;
         --version)         echo "uuo $(fassung)"; exit 0 ;;
         -h|--help)         sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)                 echo "uuo: unbekanntes Argument: $1 (siehe --help)" >&2; exit 2 ;;
@@ -200,15 +208,86 @@ if [ -n "$NUR" ]; then
     done
 fi
 
+# --- Pause bis zur Freigabe (DESIGN U5) ------------------------------------
+if [ "$FREIGEBEN" = "1" ]; then
+    if [ -e "$PAUSE_MARKE" ]; then
+        log "Pause war gesetzt: $(tr '\n' ' ' <"$PAUSE_MARKE" 2>/dev/null)"
+        if rm -f -- "$PAUSE_MARKE" 2>/dev/null || sudo rm -f -- "$PAUSE_MARKE" 2>/dev/null; then
+            log_ok "Pause aufgehoben (uuo --freigeben)"
+        else
+            log_err "Pause-Marke nicht entfernbar: ${PAUSE_MARKE}"
+            exit 2
+        fi
+    else
+        log "Keine Pause gesetzt -- nichts freizugeben"
+    fi
+    exit 0
+fi
+if [ -e "$PAUSE_MARKE" ]; then
+    log_err "uuo ist PAUSIERT seit: $(tr '\n' ' ' <"$PAUSE_MARKE" 2>/dev/null)"
+    log_err "Kein Update-Modul laeuft, bis die Sicherung geprueft und mit 'uuo --freigeben' freigegeben ist"
+    exit 10
+fi
+
+pause_setzen() {  # pause_setzen <grund>
+    local inhalt d
+    inhalt="seit=$(date '+%Y-%m-%d %H:%M:%S %z')
+grund=$1"
+    d="$(dirname -- "$PAUSE_MARKE")"
+    if [ "$UUO_DRY_RUN" = "1" ]; then
+        log "TROCKEN wuerde pausieren: $1"
+        return 0
+    fi
+    { mkdir -p "$d" 2>/dev/null || sudo mkdir -p "$d"; } \
+      && { printf '%s\n' "$inhalt" >"$PAUSE_MARKE" 2>/dev/null \
+           || printf '%s\n' "$inhalt" | sudo tee "$PAUSE_MARKE" >/dev/null; }
+    if [ -s "$PAUSE_MARKE" ]; then
+        log_err "PAUSIERT: ${1} -- Marke ${PAUSE_MARKE}"
+    else
+        log_err "PAUSIERT: ${1} -- Marke NICHT schreibbar (${PAUSE_MARKE}), naechster Lauf weiss nichts davon"
+    fi
+}
+
+# Sicherung: rc 10 = kein Anker -> warten, reparieren, erneut (DESIGN U5)
+sicherung_laufen() {  # sicherung_laufen <index> -> rc
+    local i="$1" datei="${M_DATEI[$1]}" name="${M_NAME[$1]}" rc versuch=1
+    bash "$datei"; rc=$?
+    while [ "$rc" -eq 10 ] && [ "$versuch" -lt "$UUO_SICHERUNG_VERSUCHE" ]; do
+        versuch=$((versuch + 1))
+        log_warn "Sicherung ${name}: kein Rollback-Anker (rc 10) -- warte ${UUO_SICHERUNG_WARTEN_S} s, dann Reparatur und Versuch ${versuch}/${UUO_SICHERUNG_VERSUCHE}"
+        sleep "$UUO_SICHERUNG_WARTEN_S"
+        bash "$datei" --reparieren; log "Sicherung ${name}: Reparatur endete mit rc $?"
+        bash "$datei"; rc=$?
+    done
+    return "$rc"
+}
+
 # --- Lauf ------------------------------------------------------------------
 start_gesamt=$SECONDS
 for i in "${WAHL[@]}"; do
     name="${M_NAME[$i]}"
     log "--- Modul ${name} (${M_DATEI[$i]##*/}) ---"
     t0=$SECONDS
-    bash "${M_DATEI[$i]}"
-    rc=$?
+    if [ "${M_ROLLE[$i]}" = "sicherung" ]; then
+        sicherung_laufen "$i"; rc=$?
+    else
+        bash "${M_DATEI[$i]}"; rc=$?
+    fi
     dauer=$((SECONDS - t0))
+    if [ "${M_ROLLE[$i]}" = "sicherung" ] && [ "$rc" -eq 10 ]; then
+        log_err "Sicherung ${name}: nach ${UUO_SICHERUNG_VERSUCHE} Versuchen kein Rollback-Anker (${dauer} s)"
+        results+=("${name}: KEIN ANKER rc=10 (${dauer} s)")
+        pause_setzen "Sicherung ${name} ohne Rollback-Anker"
+        log "=== Zusammenfassung ==="
+        for r in "${results[@]}"; do log "    ${r}"; done
+        log_err "uuo PAUSIERT -- kein weiteres Modul laeuft. Freigabe: uuo --freigeben"
+        exit 10
+    fi
+    if [ "${M_ROLLE[$i]}" = "sicherung" ] && [ "$rc" -eq 11 ]; then
+        log_warn "Sicherung ${name}: nur Teilsicherung (rc 11) -- Kette laeuft weiter"
+        results+=("${name}: TEILSICHERUNG rc=11 (${dauer} s)")
+        continue
+    fi
     if [ "$rc" -eq 0 ]; then
         log_ok "Modul ${name} abgeschlossen (${dauer} s)"
         results+=("${name}: OK (${dauer} s)")

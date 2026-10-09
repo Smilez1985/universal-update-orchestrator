@@ -19,6 +19,8 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Sperre im Orchestrator selbst; ein zweiter Lauf endet mit rc 75
 - Protokollkopf mit Fassung, Rechner, Aufrufart sowie Laufzeit je Modul und gesamt
 - Modulkopf (`uuo-modul`, `uuo-fassung`, `uuo-projekt`, `uuo-rolle`) in den mitgelieferten Modulen
+- Scheitert die Sicherung ohne Rollback-Anker, wartet uuo, ruft die Reparatur des Moduls auf und versucht es erneut; danach pausiert es alle Updates
+- `uuo --freigeben` hebt die Pause auf
 - Tests mit Gegenprobe und CI
 
 ### Geändert

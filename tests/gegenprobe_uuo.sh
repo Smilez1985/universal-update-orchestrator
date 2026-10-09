@@ -56,6 +56,16 @@ mut m7 "T8 unbekanntes Modul"      'results+=("${e}: FEHLT")
             failed=$((failed + 1))' 'results+=("${e}: FEHLT")'
 mut m8 "T9 Sperre"                 'if ! flock -n 9; then'                    'if false; then'
 mut m9 "T7 Auswahl ueber Dateinamen" '|| [ "$e" = "${b%.sh}" ]'              ''
+mut m10 "T11 warten/reparieren"    'bash "$datei" --reparieren;'              ': ;'
+mut m11 "T12 genau UUO_SICHERUNG_VERSUCHE" '[ "$versuch" -lt "$UUO_SICHERUNG_VERSUCHE" ]' '[ "$versuch" -le "$UUO_SICHERUNG_VERSUCHE" ]'
+mut m12 "T12 Pause-Marke"          'printf '"'"'%s\n'"'"' "$inhalt" >"$PAUSE_MARKE" 2>/dev/null' 'true'
+mut m13 "T13 pausiert"             'if [ -e "$PAUSE_MARKE" ]; then
+    log_err "uuo ist PAUSIERT' 'if false; then
+    log_err "uuo ist PAUSIERT'
+mut m14 "T14 --freigeben entfernt" 'if rm -f -- "$PAUSE_MARKE" 2>/dev/null ||' 'if true ||'
+mut m15 "T15 Teilsicherung: weiter" 'results+=("${name}: TEILSICHERUNG rc=11 (${dauer} s)")
+        continue'                  'results+=("${name}: TEILSICHERUNG rc=11 (${dauer} s)")'
+mut m16 "T16 rc 10 ausserhalb"     'if [ "${M_ROLLE[$i]}" = "sicherung" ] && [ "$rc" -eq 10 ]; then' 'if [ "$rc" -eq 10 ]; then'
 
 echo "---"
 echo "$belegt belegt, $unbelegt unbelegt"

@@ -52,7 +52,9 @@ attrappe() {  # attrappe <datei> <name> <rc> [rolle]
 lauf() {  # lauf [argumente...] -> $RC
     UUO_CONF=/nonexistent UUO_HOME="$W" UUO_MODULE_DIR="$M" MODULE_DIR="$M" \
     UUO_LOG_FILE="$LOG" LOG_FILE="$LOG" UUO_LOCK="$W/lock" UUO_BACKUP_DIR="$W/bak" \
-    BACKUP_DIR="$W/bak" bash "$PRUEFLING" "$@" </dev/null >/dev/null 2>&1
+    BACKUP_DIR="$W/bak" UUO_STATE="$(dirname "$M")/state" \
+    UUO_SICHERUNG_WARTEN_S=0 UUO_SICHERUNG_VERSUCHE=3 \
+    bash "$PRUEFLING" "$@" </dev/null >/dev/null 2>&1
     RC=$?
 }
 spur() { tr '\n' ' ' <"$SPUR" | sed 's/ $//'; }
@@ -130,6 +132,69 @@ attrappe 10-update_a.sh a 0
 lauf
 grep -q 'Rechner:' "$LOG" && grep -q 'Laufzeit gesamt:' "$LOG" && grep -q 'a: OK (' "$LOG"
 pruef "T10 Kopf, Laufzeit je Modul und gesamt" $?
+
+# Sicherungs-Attrappe mit Ablauf: liefert nacheinander die rc aus $FOLGE
+# (eine Zahl je Aufruf ohne Argument), --reparieren schreibt "rep" in die Spur.
+sich_attrappe() {  # sich_attrappe "<rc1> <rc2> ..."
+    echo "$1" | tr ' ' '\n' >"$(dirname "$M")/folge"
+    cat >"$M/10-update_fullbackup.sh" <<EOF
+#!/bin/bash
+# uuo-modul:   fullbackup
+# uuo-fassung: 1.0.0
+# uuo-projekt: test
+# uuo-rolle:   sicherung
+F="$(dirname "$M")/folge"
+if [ "\${1:-}" = "--reparieren" ]; then echo rep >> "$SPUR"; exit 0; fi
+rc=\$(head -n1 "\$F"); sed -i '1d' "\$F"
+echo "sich\$rc" >> "$SPUR"
+exit "\${rc:-0}"
+EOF
+    chmod 755 "$M/10-update_fullbackup.sh"
+}
+
+# T11 Sicherung rc 10, beim zweiten Versuch gut: reparieren, dann weiter
+aufbau t11
+sich_attrappe "10 0"
+attrappe 20-update_b.sh b 0
+lauf
+[ "$(spur)" = "sich10 rep sich0 b" ]; pruef "T11 warten/reparieren/erneut, dann weiter" $? "spur='$(spur)'"
+[ "$RC" = "0" ] && [ ! -e "$W/t11/state/pausiert" ]; pruef "T11 keine Pause nach gelungenem Versuch" $? "rc=$RC"
+
+# T12 Sicherung bleibt rc 10: pausieren, kein weiteres Modul, rc 10, Marke
+aufbau t12
+sich_attrappe "10 10 10"
+attrappe 20-update_b.sh b 0
+lauf
+[ "$(spur)" = "sich10 rep sich10 rep sich10" ]; pruef "T12 genau UUO_SICHERUNG_VERSUCHE Versuche, kein Update" $? "spur='$(spur)'"
+[ "$RC" = "10" ]; pruef "T12 rc 10" $? "rc=$RC"
+[ -s "$W/t12/state/pausiert" ]; pruef "T12 Pause-Marke geschrieben" $?
+grep -q 'PAUSIERT' "$LOG"; pruef "T12 laut im Protokoll" $?
+
+# T13 Pause gilt bis zur Freigabe: naechster Lauf tut nichts
+: >"$SPUR"; echo "0" >"$W/t12/folge"; lauf
+[ "$(spur)" = "" ] && [ "$RC" = "10" ]; pruef "T13 pausiert: naechster Lauf startet nichts" $? "rc=$RC spur='$(spur)'"
+
+# T14 --freigeben hebt auf, danach laeuft wieder alles
+lauf --freigeben
+[ "$RC" = "0" ] && [ ! -e "$W/t12/state/pausiert" ]; pruef "T14 --freigeben entfernt die Marke" $? "rc=$RC"
+: >"$SPUR"; echo "0" >"$W/t12/folge"; lauf
+[ "$(spur)" = "sich0 b" ] && [ "$RC" = "0" ]; pruef "T14 nach Freigabe normaler Lauf" $? "rc=$RC spur='$(spur)'"
+
+# T15 Teilsicherung rc 11: Warnung, Kette laeuft, zaehlt nicht als Fehler
+aufbau t15
+sich_attrappe "11"
+attrappe 20-update_b.sh b 0
+lauf
+[ "$(spur)" = "sich11 b" ] && [ "$RC" = "0" ]; pruef "T15 Teilsicherung: weiter, rc 0" $? "rc=$RC spur='$(spur)'"
+grep -q 'TEILSICHERUNG rc=11' "$LOG"; pruef "T15 Teilsicherung in der Bilanz" $?
+
+# T16 rc 10 eines NICHT-Sicherungsmoduls ist ein gewoehnlicher Fehler
+aufbau t16
+attrappe 10-update_a.sh a 0 sicherung
+attrappe 20-update_b.sh b 10
+attrappe 30-update_c.sh c 0
+lauf
+[ "$(spur)" = "a b c" ] && [ "$RC" = "1" ]; pruef "T16 rc 10 ausserhalb der Sicherung pausiert nicht" $? "rc=$RC spur='$(spur)'"
 
 echo "---"
 echo "$ok ok, $rot rot"
