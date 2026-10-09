@@ -26,5 +26,12 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Meldewege als Dateien im Verzeichnis `melder/`, wie die Module
 - Scheitert ein Modul zweimal in Folge mit demselben Fehler, wird das eigens gemeldet
 
+- `install.sh`: Installation mit `--dry-run`, ein zweiter Lauf ändert nichts; legt Programm, Module, Konfiguration, Cron, Anmeldemeldung und logrotate-Regel an und schreibt ein Protokoll
+- `install.sh` übernimmt die bestehende Routine: Sicherung, Bestand sichern, Module umbenennen, Cron ersetzen, Prüfung mit Rückweg
+- `install.sh --uninstall` entfernt nur, was zu uuo gehört; `--bestand-zurueck` holt die alte Routine zurück
+- `uuo` ohne Pfad aufrufbar
+- Protokoll der Update-Routine wird monatlich rotiert, 12 bleiben
+
 ### Geändert
 - Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`
+- Der Cron-Eintrag sperrt nicht mehr selbst; die Sperre liegt allein in uuo

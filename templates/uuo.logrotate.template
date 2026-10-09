@@ -1,0 +1,13 @@
+# uuo -- Protokoll der Update-Routine (DESIGN U6), erzeugt von install.sh.
+# copytruncate: Cron und uuo haengen mit >> an; die Datei bleibt dieselbe.
+@UUO_LOG_FILE@ {
+    su @UUO_BENUTZER@ @UUO_GRUPPE@
+    monthly
+    rotate 12
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    nomail
+}

@@ -14,9 +14,8 @@ Nur Vorhaben, nach Priorität.
 - Melder für woa-l (liegt bei woa-l, `melder/50-woa-l.sh`)
 
 ## 5. Installer / Uninstaller
-- `install.sh` idempotent mit `--dry-run`, VERSION ins System (U11)
-- Übernahme des Bestands `migrate_from pre-uuo` (U12)
-- `--uninstall` (U13)
+- Trockenlauf und Übernahme einmal echt auf dem pihole
+- Bezug über das höchste `vX.Y.Z`-Tag mit sha256 (Aufruf ohne geklontes Repo)
 
 ## 6. Zustand
 - `--zustand` in den Bestandsmodulen, Zustandstabelle am Laufende (U9)

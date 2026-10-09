@@ -1,8 +1,12 @@
-# Updateroutine PiHole -- woechentlich, Freitag 21:00 Uhr.
+# uuo -- Update-Routine, Zeitplan aus UUO_ZEITPLAN (Vorgabe Fr 21:00).
+# Erzeugt von install.sh aus templates/uuo.cron.template -- nicht von Hand
+# aendern, der naechste Installerlauf schreibt die Datei neu.
 #
-# flock verhindert, dass sich zwei Laeufe ueberlappen, falls einer haengt.
-# Das Protokoll liegt auf der Platte, nicht unter /var/log: dort ist ein
-# tmpfs, das stuendlich geleert wird.
+# Kein flock hier: uuo sperrt UUO_LOCK selbst (DESIGN §7). Ein flock auf
+# dieselbe Datei im Cron-Eintrag hielte die Sperre, und uuo endete mit rc 75.
+# Das Protokoll liegt auf der Platte, nicht unter /var/log: dort ist auf
+# DietPi ein tmpfs, das stuendlich geleert wird.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-0 21 * * 5 dietpi /usr/bin/flock -n /tmp/updateroutine.lock /bin/bash ${UUO_HOME}/uuo >> /mnt/dietpi_userdata/logs/dietpi_safe_sync.log 2>&1
+UUO_CONF=@UUO_CONF@
+@UUO_ZEITPLAN@ @UUO_BENUTZER@ /bin/bash @UUO_HOME@/uuo >> @UUO_LOG_FILE@ 2>&1

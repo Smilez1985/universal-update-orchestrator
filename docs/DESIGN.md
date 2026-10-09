@@ -401,6 +401,39 @@ Ein Projekt-Installer (woa-l) ruft `install.sh` auf, übergibt seine
 Werte über `--conf` bzw. Umgebung (E8) und legt danach **nur seine
 Datei** in `modules/` (und ggf. `melder/`) ab (woa-l A16a).
 
+Was der Installer anlegt:
+
+| Ort | Inhalt |
+|---|---|
+| `$UUO_HOME/uuo`, `VERSION`, `templates/` | Programm, Fassung, Vorlagen |
+| `$UUO_HOME/modules/` | `lib_common.sh`, die mitgelieferten Module aus `UUO_MITGELIEFERT`, `fullbackup.conf.example` |
+| `/usr/local/bin/uuo` | kleiner Aufrufer (`exec bash $UUO_HOME/uuo`), damit `uuo` ohne Pfad geht. Kein Symlink: uuo leitet `UUO_HOME` aus seinem eigenen Ort ab |
+| `/etc/uuo/uuo.conf` | nur wenn sie fehlt; eine vorhandene bleibt unverändert |
+| `/etc/cron.d/uuo` | aus `templates/uuo.cron.template` |
+| `/etc/bashrc.d/uuo-meldung.sh` bzw. `/etc/profile.d/` | Anzeige der Meldung (U7), mit dem tatsächlichen `UUO_STATE` |
+| `/etc/logrotate.d/uuo` | monatlich, 12 behalten (U6) |
+| `$UUO_STATE/` | gehört `UUO_BENUTZER`; darin `manifest` (was der Installer angelegt hat) und `logs/install-<stempel>.log` |
+
+- Eine Datei wird nur geschrieben, wenn sich ihr Inhalt ändert —
+  über Nebendatei und `mv` (U8). Ein zweiter Lauf ändert nichts.
+- **Der Cron-Eintrag sperrt nicht selbst.** uuo sperrt `UUO_LOCK`
+  (§7). Ein `flock -n` auf dieselbe Datei im Cron-Eintrag hält die
+  Sperre, wenn uuo sie nehmen will — uuo endete so in jedem Cron-Lauf
+  mit rc 75 (gemessen 10.10. an der ersten Vorlage).
+- Mitgelieferte Module: welche, steht in `UUO_MITGELIEFERT`
+  (Vorgabe `fullbackup system pishrink`). Ersetzt wird ein Modul nur,
+  wenn sein Kopf `uuo-projekt: uuo` trägt und die Fassung älter ist
+  (`sort -V`); ein Modul gleichen Namens aus einem anderen Projekt
+  bleibt und wird gemeldet.
+- Pakete installiert der Installer nicht nach. Er prüft die Werkzeuge,
+  die uuo braucht (bash, flock, find, sort, sed, runuser oder su), und
+  bricht ab, wenn eines fehlt. Die Modulwerkzeuge prüft jedes Modul
+  selbst (fullbackup: `pruefe_werkzeuge`).
+- Fehlt `/etc/backup/fullbackup.conf`, sagt der Installer das laut:
+  Ohne sie hat die Sicherung kein Ziel, und uuo pausiert (U5).
+- Root ist nötig, außer bei `--dry-run`. Für Tests verlegt
+  `--wurzel DIR` alle Systempfade unter `DIR`.
+
 ### Regel U12 — Übernahme des Bestands
 
 Reihenfolge (woa-l A10d), ein Lauf, umkehrbar:
@@ -417,6 +450,40 @@ Reihenfolge (woa-l A10d), ein Lauf, umkehrbar:
 
 Bestehende Pfade (Installationsort, Protokoll, Sicherungsverzeichnis)
 werden **übernommen**, nicht auf neue Vorgaben umgezogen.
+
+Einzelheiten:
+
+- Bestand heißt: `$UUO_HOME/update_orchestrator.sh` liegt da und ist
+  nicht der Weiterleiter (unten). Die Modulliste wird aus seiner
+  Zeile `MODULES="${MODULES:-…}"` gelesen. Fehlt sie, bricht die
+  Übernahme ab, bevor etwas geändert ist.
+- Schritt 1 läuft als `UUO_BENUTZER` (wie im Cron), damit Dateien des
+  Moduls nicht plötzlich root gehören. Beim `--dry-run` läuft das
+  Sicherungsmodul mit `DRY_RUN=1` (prüft nur das Ziel).
+- Zahlen nach U2; ein Name, der dort nicht steht, bekommt in
+  Listenreihenfolge 80, 81, … Module, die **nicht** in der Liste
+  standen, bleiben unter ihrem alten Namen liegen — sie liefen nie,
+  und umbenannt liefen sie plötzlich. uuo nennt sie „kein Modul“.
+- Umbenannte Module werden ausführbar gemacht (U1 verlangt es; der
+  Bestand rief `bash <datei>` und brauchte es nicht).
+- Kopf: `uuo-fassung: 0.0.0`, `uuo-projekt: lokal`, für briefkasten
+  `woa-l` — damit der woa-l-Installer seine Fassung darüber legen
+  darf. Ein Modul, das schon einen Kopf trägt, behält ihn.
+- `fullbackup` und `system` gehören uuo: Sie werden nicht nur
+  umbenannt, sondern durch die mitgelieferte Fassung ersetzt (ohne
+  Kopf gilt eine Fassung als älter). Nur so gibt es rc 10/11 und
+  `--reparieren` (U5). Das Original liegt in `vor-uuo-<stempel>/`.
+- `UUO_MITGELIEFERT` wird bei der Übernahme auf die mitgelieferten
+  Module gesetzt, die in der Liste standen. Ein Modul, das der Bestand
+  nicht hatte, kommt nicht dazu (Schritt 5: genau dieselben Module).
+- `update_orchestrator.sh` wird ein Weiterleiter auf uuo (Kopf
+  `# uuo-weiterleiter`). Wer den alten Pfad von Hand aufruft, landet
+  in uuo; `DRY_RUN=1` und `MODULES=` wirken dort wie bisher.
+- Der alte Cron-Eintrag (`/etc/cron.d/dietpi-updateroutine`) wird
+  gesichert und entfernt, `/etc/cron.d/uuo` tritt an seine Stelle.
+- Rückweg (Schritt 5 oder `--uninstall --bestand-zurueck`): Inhalt
+  von `vor-uuo-<stempel>/` zurück, uuo-Dateien und `/etc/cron.d/uuo`
+  weg.
 
 Abweichung von woa-l A10d Punkt 3 („übergangsweise beide
 Namensformen“): Die alten Namen bekommen einfach die Zahl vorangestellt
@@ -436,7 +503,9 @@ wird nicht erkannt.
   Sicherungen, Konfiguration. Protokolle und Sicherungen sind der
   Beleg und der Rückweg; sie wegzuwerfen nimmt beides.
 - Wurde ein Bestand übernommen: bietet an, ihn aus
-  `vor-uuo-<stempel>/` zurückzuholen
+  `vor-uuo-<stempel>/` zurückzuholen (`--bestand-zurueck`)
+- `lib_common.sh` bleibt, solange Module anderer Projekte im
+  Verzeichnis liegen — sie binden sie ein
 
 ---
 
@@ -460,6 +529,7 @@ aus `UUO_ZEITPLAN`.
 | `UUO_ZEITPLAN` | `0 21 * * 5` (Fr 21:00) |
 | `UUO_BENUTZER` | `dietpi` |
 | `UUO_SICHERUNG_WARTEN_S` / `_VERSUCHE` | 300 / 3 |
+| `UUO_MITGELIEFERT` | `fullbackup system` (Vorgabe sonst `fullbackup system pishrink`) |
 
 Modulspezifische Werte (NAS, Pfade der Dienste, Architektur) bleiben
 im Modul bzw. seiner Konfig; die Liste der fest verdrahteten Werte je

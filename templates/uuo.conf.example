@@ -1,0 +1,23 @@
+# /etc/uuo/uuo.conf -- Konfiguration von uuo (DESIGN §10).
+# install.sh legt sie aus dieser Vorlage an, wenn sie fehlt, und setzt die
+# ermittelten Werte ein. Eine vorhandene Datei aendert er nie.
+# Was hier fehlt, nimmt uuo aus seinen Vorgaben im Code.
+
+UUO_HOME="@UUO_HOME@"
+UUO_STATE="@UUO_STATE@"
+UUO_LOG_FILE="@UUO_LOG_FILE@"
+UUO_BACKUP_DIR="@UUO_BACKUP_DIR@"
+UUO_TMP="@UUO_TMP@"
+UUO_LOCK="@UUO_LOCK@"
+
+# Zeitplan (cron) und Benutzer des Laufs. Nach einer Aenderung install.sh
+# erneut laufen lassen, er schreibt den Cron-Eintrag neu.
+UUO_ZEITPLAN="@UUO_ZEITPLAN@"
+UUO_BENUTZER="@UUO_BENUTZER@"
+
+# Mitgelieferte Module, die der Installer pflegt (DESIGN U11).
+UUO_MITGELIEFERT="@UUO_MITGELIEFERT@"
+
+# Gescheiterte Sicherung: Wartezeit in Sekunden und Zahl der Versuche (U5).
+UUO_SICHERUNG_WARTEN_S=300
+UUO_SICHERUNG_VERSUCHE=3

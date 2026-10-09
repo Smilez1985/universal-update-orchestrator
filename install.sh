@@ -1,0 +1,469 @@
+#!/bin/bash
+# install.sh -- Installer und Uninstaller von uuo (DESIGN §9, U11-U13)
+#
+# Aufruf:
+#   install.sh [--dry-run] [--home DIR] [--conf DATEI]
+#   install.sh --uninstall [--bestand-zurueck] [--dry-run]
+#   install.sh --wurzel DIR ...   alle Systempfade unter DIR (fuer Tests)
+#
+# Idempotent: ein zweiter Lauf aendert nichts. Ein vorgefundener Bestand
+# (update_orchestrator.sh ohne uuo) wird uebernommen (migrate_from pre-uuo).
+# Jeder Lauf schreibt ein Protokoll nach $UUO_STATE/logs/.
+#
+# Exitcodes: 0 fertig, 1 gescheitert (bei der Uebernahme: Rueckweg gelaufen),
+#            2 Aufruf- oder Umgebungsfehler, nichts geaendert.
+
+set -uo pipefail
+shopt -u patsub_replacement 2>/dev/null || true   # '&' im Ersatztext woertlich
+
+REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+STEMPEL="$(date '+%Y%m%d-%H%M%S')"
+
+# --- Argumente -------------------------------------------------------------
+DRY=0; UNINSTALL=0; ZURUECK=0; WURZEL=""; ARG_HOME=""; ARG_CONF=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run)          DRY=1 ;;
+        --uninstall)        UNINSTALL=1 ;;
+        --bestand-zurueck)  ZURUECK=1 ;;
+        --home)             shift; ARG_HOME="${1:-}" ;;
+        --home=*)           ARG_HOME="${1#--home=}" ;;
+        --conf)             shift; ARG_CONF="${1:-}" ;;
+        --conf=*)           ARG_CONF="${1#--conf=}" ;;
+        --wurzel)           shift; WURZEL="${1:-}" ;;
+        --wurzel=*)         WURZEL="${1#--wurzel=}" ;;
+        -h|--help)          sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *)                  echo "install.sh: unbekanntes Argument: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+[ -n "$WURZEL" ] && WURZEL="${WURZEL%/}"
+[ "$ZURUECK" = 1 ] && [ "$UNINSTALL" = 0 ] && { echo "install.sh: --bestand-zurueck nur mit --uninstall" >&2; exit 2; }
+[ -z "$ARG_CONF" ] || [ -r "$ARG_CONF" ] || { echo "install.sh: --conf nicht lesbar: $ARG_CONF" >&2; exit 2; }
+R() { printf '%s%s' "$WURZEL" "$1"; }   # Systempfad, ggf. unter --wurzel
+
+# --- Protokoll -------------------------------------------------------------
+PROTO=""; LOGPUFFER=""
+p()    { local z; z="$(date '+%Y-%m-%d %H:%M:%S') - [INSTALL] $*"; echo "$z"
+         if [ -n "$PROTO" ]; then echo "$z" >>"$PROTO"; else LOGPUFFER+="$z"$'\n'; fi; }
+warn() { p "WARNUNG $*"; }
+fehl() { p "FEHLER $*"; }
+proto_oeffnen() {  # proto_oeffnen <verzeichnis>
+    local d="$1"
+    if [ "$DRY" = 1 ] || ! mkdir -p "$d" 2>/dev/null; then
+        d="${TMPDIR:-/tmp}"; [ -d "$d" ] && [ -w "$d" ] || d=/tmp
+    fi
+    PROTO="$d/install-${STEMPEL}.log"
+    if ! printf '%s' "$LOGPUFFER" >>"$PROTO" 2>/dev/null; then PROTO=""; return 1; fi
+    LOGPUFFER=""
+}
+
+# --- Konfiguration: Vorgaben < /etc/uuo/uuo.conf < --conf < Umgebung < --home
+VARS="UUO_HOME UUO_STATE UUO_LOG_FILE UUO_BACKUP_DIR UUO_TMP UUO_LOCK UUO_ZEITPLAN UUO_BENUTZER UUO_MITGELIEFERT"
+for v in $VARS; do eval "UMG_$v=\"\${$v-}\""; unset "$v"; done
+KONF="$(R /etc/uuo/uuo.conf)"
+ALT_HOME=""
+if [ -r "$KONF" ]; then
+    ALT_HOME="$(UUO_HOME=""; . "$KONF" >/dev/null 2>&1; printf '%s' "${UUO_HOME:-}")"
+    # shellcheck source=/dev/null
+    . "$KONF"
+fi
+# shellcheck source=/dev/null
+[ -n "$ARG_CONF" ] && . "$ARG_CONF"
+for v in $VARS; do eval "[ -n \"\$UMG_$v\" ] && $v=\"\$UMG_$v\""; done
+[ -n "$ARG_HOME" ] && UUO_HOME="$ARG_HOME"
+if [ -z "${UUO_HOME:-}" ]; then
+    if [ -f "$(R /home/dietpi/scripts/update_orchestrator.sh)" ]; then UUO_HOME=/home/dietpi/scripts
+    else UUO_HOME=/opt/uuo; fi
+fi
+UUO_HOME="${UUO_HOME%/}"
+UUO_STATE="${UUO_STATE:-/var/lib/uuo}"
+UUO_LOG_FILE="${UUO_LOG_FILE:-/mnt/dietpi_userdata/logs/dietpi_safe_sync.log}"
+UUO_BACKUP_DIR="${UUO_BACKUP_DIR:-/var/backups/manual_bins}"
+UUO_TMP="${UUO_TMP:-/var/tmp}"
+UUO_LOCK="${UUO_LOCK:-/tmp/updateroutine.lock}"
+UUO_ZEITPLAN="${UUO_ZEITPLAN:-0 21 * * 5}"
+if [ -z "${UUO_BENUTZER:-}" ]; then
+    if [ -d "$(R "$UUO_HOME")" ]; then UUO_BENUTZER="$(stat -c %U "$(R "$UUO_HOME")" 2>/dev/null)"; fi
+    [ -z "${UUO_BENUTZER:-}" ] || [ "$UUO_BENUTZER" = UNKNOWN ] && UUO_BENUTZER=""
+    [ -z "$UUO_BENUTZER" ] && { id dietpi >/dev/null 2>&1 && UUO_BENUTZER=dietpi || UUO_BENUTZER=root; }
+fi
+UUO_MITGELIEFERT_GESETZT="${UUO_MITGELIEFERT:+1}"
+UUO_MITGELIEFERT="${UUO_MITGELIEFERT:-fullbackup system pishrink}"
+GRUPPE="$(id -gn "$UUO_BENUTZER" 2>/dev/null || echo "$UUO_BENUTZER")"
+
+H="$(R "$UUO_HOME")"; S="$(R "$UUO_STATE")"
+MANIFEST="$S/manifest"
+ICH_ROOT=0; [ "$(id -u)" = 0 ] && ICH_ROOT=1
+
+# --- Hilfen ----------------------------------------------------------------
+declare -a NEU_MANIFEST=()
+merke() { NEU_MANIFEST+=("$1 $2"); }   # merke <art> <pfad ohne Wurzel>
+
+kopf_wert() {  # kopf_wert <datei> <schluessel>
+    head -n 20 -- "$1" 2>/dev/null \
+        | sed -n "s/^#[[:space:]]*uuo-$2:[[:space:]]*\([^[:space:]]*\).*/\1/p" | head -n1
+}
+name_aus_datei() { local b="${1##*/}"; b="${b%.sh}"; b="${b#[0-9][0-9]-}"; b="${b#update_}"; echo "$b"; }
+aelter() {  # aelter <a> <b>: ist Fassung a echt aelter als b?
+    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]
+}
+fuellen() {  # fuellen <vorlage> -> stdout, Platzhalter @X@ ersetzt
+    local t; t="$(cat -- "$1")" || return 1
+    t="${t//@UUO_HOME@/$UUO_HOME}";       t="${t//@UUO_STATE@/$UUO_STATE}"
+    t="${t//@UUO_LOG_FILE@/$UUO_LOG_FILE}"; t="${t//@UUO_BACKUP_DIR@/$UUO_BACKUP_DIR}"
+    t="${t//@UUO_TMP@/$UUO_TMP}";         t="${t//@UUO_LOCK@/$UUO_LOCK}"
+    t="${t//@UUO_ZEITPLAN@/$UUO_ZEITPLAN}"; t="${t//@UUO_BENUTZER@/$UUO_BENUTZER}"
+    t="${t//@UUO_GRUPPE@/$GRUPPE}";       t="${t//@UUO_MITGELIEFERT@/$UUO_MITGELIEFERT}"
+    t="${t//@UUO_CONF@/\/etc\/uuo\/uuo.conf}"
+    case "$t" in *@UUO_*@*) echo "Platzhalter offen in $1" >&2; return 1 ;; esac
+    printf '%s\n' "$t"
+}
+
+AENDERUNGEN=0
+# lege <ziel> <quelle> <modus> <besitzer|-> [art]: schreibt nur bei anderem
+# Inhalt, ueber Nebendatei + mv (U8), und prueft das Ergebnis per cmp.
+lege() {
+    local ziel="$1" quelle="$2" modus="$3" bes="$4" art="${5:-datei}" d
+    d="$(dirname -- "$ziel")"
+    merke "$art" "${ziel#"$WURZEL"}"
+    if [ -f "$ziel" ] && cmp -s -- "$quelle" "$ziel"; then
+        p "    unveraendert  ${ziel#"$WURZEL"}"; return 0
+    fi
+    if [ "$DRY" = 1 ]; then
+        p "    WUERDE $([ -e "$ziel" ] && echo ersetzen || echo anlegen)  ${ziel#"$WURZEL"}"; return 0
+    fi
+    mkdir -p -- "$d" || { fehl "Verzeichnis nicht anlegbar: $d"; return 1; }
+    cp -- "$quelle" "$ziel.uuo-neu" && chmod "$modus" "$ziel.uuo-neu" || { rm -f -- "$ziel.uuo-neu"; fehl "nicht schreibbar: $ziel"; return 1; }
+    [ "$ICH_ROOT" = 1 ] && [ "$bes" != - ] && chown "$bes" "$ziel.uuo-neu"
+    mv -f -- "$ziel.uuo-neu" "$ziel" || { rm -f -- "$ziel.uuo-neu"; fehl "mv gescheitert: $ziel"; return 1; }
+    cmp -s -- "$quelle" "$ziel" || { fehl "nach dem Schreiben abweichend: $ziel"; return 1; }
+    p "    geschrieben   ${ziel#"$WURZEL"}"; AENDERUNGEN=$((AENDERUNGEN + 1))
+}
+lege_text() {  # lege_text <ziel> <modus> <besitzer> <art> <text>
+    local t; t="$(mktemp "${TMPDIR:-/tmp}/uuo-inst.XXXXXX" 2>/dev/null)" || t="$(mktemp /tmp/uuo-inst.XXXXXX)" || { fehl "mktemp"; return 1; }
+    [ -n "$t" ] && [ -f "$t" ] || { fehl "mktemp lieferte keine Datei"; return 1; }
+    printf '%s\n' "$5" >"$t"
+    [ -s "$t" ] || { rm -f -- "$t"; fehl "leerer Inhalt fuer $1"; return 1; }
+    lege "$1" "$t" "$2" "$3" "$4"; local rc=$?; rm -f -- "$t"; return $rc
+}
+loesche() {  # loesche <pfad mit Wurzel>
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    if [ "$DRY" = 1 ]; then p "    WUERDE entfernen  ${1#"$WURZEL"}"; return 0; fi
+    rm -f -- "$1" && p "    entfernt      ${1#"$WURZEL"}"
+}
+als_benutzer() {  # als_benutzer <befehl...>: wie der Cron-Lauf
+    if [ "$ICH_ROOT" = 1 ] && [ -z "$WURZEL" ] && [ "$UUO_BENUTZER" != root ]; then
+        if command -v runuser >/dev/null 2>&1; then runuser -u "$UUO_BENUTZER" -- "$@"
+        else su -s /bin/bash "$UUO_BENUTZER" -c "$(printf '%q ' "$@")"; fi
+    else "$@"; fi
+}
+manifest_schreiben() {
+    [ "$DRY" = 1 ] && return 0
+    mkdir -p "$S" || return 1
+    { [ -r "$MANIFEST" ] && cat -- "$MANIFEST"; printf '%s\n' "${NEU_MANIFEST[@]}"; } \
+        | awk 'NF && !seen[$0]++' >"$MANIFEST.neu" && mv -f "$MANIFEST.neu" "$MANIFEST"
+    [ -s "$MANIFEST" ] || { fehl "Manifest leer: $MANIFEST"; return 1; }
+}
+
+# --- Vorpruefung -----------------------------------------------------------
+proto_oeffnen "$S/logs" || true
+p "=== uuo install.sh $(head -n1 "$REPO/VERSION" 2>/dev/null) -- $([ "$UNINSTALL" = 1 ] && echo Deinstallation || echo Installation)$([ "$DRY" = 1 ] && echo ', TROCKENLAUF') ==="
+p "    Zeitzone $(date +%Z%z), Rechner $(hostname 2>/dev/null), $(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-?}"), Aufrufer $(id -un)"
+p "    UUO_HOME=$UUO_HOME UUO_STATE=$UUO_STATE Benutzer=$UUO_BENUTZER:$GRUPPE${WURZEL:+ Wurzel=$WURZEL}"
+p "    Protokoll ${PROTO:-(nur Konsole)}"
+
+if [ "$DRY" = 0 ] && [ "$ICH_ROOT" = 0 ] && [ -z "$WURZEL" ]; then
+    fehl "root noetig (oder --dry-run)"; exit 2
+fi
+fehlt=""
+for w in bash flock find sort sed awk cmp stat head; do command -v "$w" >/dev/null 2>&1 || fehlt+=" $w"; done
+command -v runuser >/dev/null 2>&1 || command -v su >/dev/null 2>&1 || fehlt+=" runuser/su"
+[ -z "$fehlt" ] || { fehl "Werkzeuge fehlen:$fehlt -- nichts geaendert"; exit 2; }
+id "$UUO_BENUTZER" >/dev/null 2>&1 || { fehl "Benutzer $UUO_BENUTZER gibt es nicht -- nichts geaendert"; exit 2; }
+for f in uuo VERSION modules/lib_common.sh templates/uuo.cron.template templates/uuo-meldung.sh \
+         templates/uuo.conf.example templates/uuo.logrotate.template; do
+    [ -s "$REPO/$f" ] || { fehl "Repo unvollstaendig: $f fehlt -- nichts geaendert"; exit 2; }
+done
+
+repo_modul() {  # repo_modul <name> -> Pfad des mitgelieferten Moduls
+    local f n=""
+    for f in "$REPO"/modules/[0-9][0-9]-*.sh; do
+        [ -f "$f" ] || continue
+        [ "$(kopf_wert "$f" modul)" = "$1" ] && { [ -z "$n" ] || return 1; n="$f"; }
+    done
+    [ -n "$n" ] && printf '%s' "$n"
+}
+vor_ort() {  # vor_ort <name> -> erkannte Moduldatei(en) in $H/modules
+    local f b n
+    for f in "$H"/modules/[0-9][0-9]-*.sh; do
+        [ -f "$f" ] || continue
+        b="${f##*/}"; [[ "$b" =~ ^[0-9]{2}-[a-z0-9_-]+\.sh$ ]] || continue
+        n="$(kopf_wert "$f" modul)"; [ -n "$n" ] || n="$(name_aus_datei "$f")"
+        [ "$n" = "$1" ] && printf '%s\n' "$f"
+    done
+}
+
+# ============================== Deinstallation =============================
+if [ "$UNINSTALL" = 1 ]; then
+    [ -r "$MANIFEST" ] || warn "kein Manifest ($MANIFEST) -- entferne nur, was den uuo-Kopf traegt"
+    [ "$DRY" = 1 ] || [ -d "$H" ] || { fehl "UUO_HOME $UUO_HOME fehlt"; exit 1; }
+    if [ "$ZURUECK" = 1 ]; then
+        b="$(ls -1d "$S"/vor-uuo-* 2>/dev/null | LC_ALL=C sort | tail -n1)"
+        [ -n "$b" ] && [ -f "$b/update_orchestrator.sh" ] && [ -d "$b/modules" ] \
+            || { fehl "keine Sicherung vor-uuo-* mit Bestand in $S -- nichts geaendert"; exit 1; }
+        p "--- Bestand zurueck aus ${b#"$WURZEL"}"
+        if [ "$DRY" = 1 ]; then
+            p "    WUERDE modules/ ersetzen (aktuell nach $UUO_STATE/nach-uuo-$STEMPEL/), update_orchestrator.sh und Cron zurueckholen"
+        else
+            mkdir -p "$S/nach-uuo-$STEMPEL" && cp -a "$H/modules" "$S/nach-uuo-$STEMPEL/" \
+                || { fehl "aktueller Stand nicht sicherbar -- nichts geaendert"; exit 1; }
+            rm -rf -- "$H/modules.uuo-zurueck" && cp -a "$b/modules" "$H/modules.uuo-zurueck" \
+                && rm -rf -- "$H/modules" && mv -- "$H/modules.uuo-zurueck" "$H/modules" \
+                || { fehl "modules/ nicht zurueckgeholt -- Stand in $S/nach-uuo-$STEMPEL"; exit 1; }
+            cp -p -- "$b/update_orchestrator.sh" "$H/update_orchestrator.sh.uuo-neu" \
+                && mv -f -- "$H/update_orchestrator.sh.uuo-neu" "$H/update_orchestrator.sh" || fehl "Orchestrator nicht zurueck"
+            if [ -f "$b/cron.dietpi-updateroutine" ]; then
+                cp -p -- "$b/cron.dietpi-updateroutine" "$(R /etc/cron.d/dietpi-updateroutine)" || fehl "Cron nicht zurueck"
+            fi
+            n1="$(find "$b/modules" -type f | wc -l)"; n2="$(find "$H/modules" -type f | wc -l)"
+            [ "$n1" = "$n2" ] || fehl "modules/: $n2 Dateien statt $n1"
+            p "    zurueck: $n2 Dateien in modules/, update_orchestrator.sh, Cron"
+        fi
+    else
+        p "--- Module"
+        for f in "$H"/modules/[0-9][0-9]-*.sh; do
+            [ -f "$f" ] || continue
+            if [ "$(kopf_wert "$f" projekt)" = uuo ]; then loesche "$f"
+            else p "    bleibt (Projekt $(kopf_wert "$f" projekt | sed 's/^$/ohne Kopf/')): ${f##*/}"; fi
+        done
+        rest=0
+        for f in "$H"/modules/[0-9][0-9]-*.sh; do [ -f "$f" ] && [ "$(kopf_wert "$f" projekt)" != uuo ] && rest=$((rest+1)); done
+        if [ "$rest" -gt 0 ]; then p "    lib_common.sh bleibt: $rest Modul(e) anderer Projekte binden sie ein"
+        else loesche "$H/modules/lib_common.sh"; fi
+    fi
+    p "--- Programm, Cron, Anmeldung, logrotate"
+    for z in "$H/uuo" "$H/VERSION" "$(R /usr/local/bin/uuo)" "$(R /etc/cron.d/uuo)" \
+             "$(R /etc/bashrc.d/uuo-meldung.sh)" "$(R /etc/profile.d/uuo-meldung.sh)" "$(R /etc/logrotate.d/uuo)"; do
+        loesche "$z"
+    done
+    for f in "$H"/templates/*; do [ -f "$f" ] && [ -f "$REPO/templates/${f##*/}" ] && loesche "$f"; done
+    [ "$DRY" = 1 ] || rmdir -- "$H/templates" 2>/dev/null || true
+    if [ "$ZURUECK" = 0 ] && [ -f "$H/update_orchestrator.sh" ] && head -n 3 "$H/update_orchestrator.sh" | grep -q '# uuo-weiterleiter'; then
+        loesche "$H/update_orchestrator.sh"
+    fi
+    p "--- bleibt stehen: /etc/uuo/uuo.conf, $UUO_STATE (Protokolle, Sicherungen, Manifest), $UUO_LOG_FILE, $UUO_BACKUP_DIR"
+    [ "$ZURUECK" = 0 ] && ls -d "$S"/vor-uuo-* >/dev/null 2>&1 && p "    Ein Bestand vor uuo liegt in $UUO_STATE/vor-uuo-*: zurueckholen mit --uninstall --bestand-zurueck"
+    if [ "$DRY" = 0 ] && [ -e "$H/uuo" ]; then fehl "uuo noch vorhanden"; exit 1; fi
+    p "=== Deinstallation fertig ==="
+    exit 0
+fi
+
+# ============================== Installation ===============================
+if [ -n "$ALT_HOME" ] && [ "${ALT_HOME%/}" != "$UUO_HOME" ]; then
+    fehl "uuo ist unter $ALT_HOME eingerichtet, verlangt ist $UUO_HOME -- ein Umzug ist nicht vorgesehen, nichts geaendert"; exit 2
+fi
+
+zahl_fuer() {  # DESIGN U2
+    case "$1" in
+        fullbackup) echo 10 ;; system) echo 20 ;; pishrink) echo 25 ;; pihole) echo 30 ;;
+        vaultwarden) echo 40 ;; caddy) echo 50 ;; headscale) echo 60 ;; briefkasten) echo 90 ;;
+        *) echo "" ;;
+    esac
+}
+ist_mitgeliefert() { case " $UUO_MITGELIEFERT " in *" $1 "*) return 0 ;; esac; return 1; }
+
+ALTORCH="$H/update_orchestrator.sh"
+MIGRATION=0
+if [ -f "$ALTORCH" ] && ! head -n 3 "$ALTORCH" | grep -q '# uuo-weiterleiter'; then MIGRATION=1; fi
+
+declare -a LISTE=() PLAN_ALT=() PLAN_NEU=()
+SICH=""; KONF_NEU=0
+zurueck() {  # Rueckweg aus vor-uuo-<stempel> (U12 Schritt 5)
+    fehl "Uebernahme gescheitert: $1 -- Rueckweg aus ${SICH#"$WURZEL"}"
+    [ -n "$SICH" ] && [ -d "$SICH/modules" ] || { fehl "keine Sicherung -- Stand bitte von Hand pruefen"; exit 1; }
+    rm -rf -- "$H/modules.uuo-zurueck"
+    cp -a "$SICH/modules" "$H/modules.uuo-zurueck" && rm -rf -- "$H/modules" && mv -- "$H/modules.uuo-zurueck" "$H/modules" \
+        || { fehl "modules/ NICHT zurueck -- liegt in ${SICH#"$WURZEL"}/modules"; exit 1; }
+    cp -p -- "$SICH/update_orchestrator.sh" "$ALTORCH.uuo-neu" && mv -f -- "$ALTORCH.uuo-neu" "$ALTORCH" || fehl "Orchestrator nicht zurueck"
+    [ -f "$SICH/cron.dietpi-updateroutine" ] && cp -p -- "$SICH/cron.dietpi-updateroutine" "$(R /etc/cron.d/dietpi-updateroutine)"
+    rm -f -- "$H/uuo" "$H/VERSION" "$(R /usr/local/bin/uuo)" "$(R /etc/cron.d/uuo)" \
+             "$(R /etc/bashrc.d/uuo-meldung.sh)" "$(R /etc/profile.d/uuo-meldung.sh)" "$(R /etc/logrotate.d/uuo)"
+    [ "$KONF_NEU" = 1 ] && rm -f -- "$KONF"
+    for t in "$H"/templates/*; do [ -f "$t" ] && [ -f "$REPO/templates/${t##*/}" ] && rm -f -- "$t"; done
+    rmdir -- "$H/templates" 2>/dev/null || true
+    p "    Bestand wiederhergestellt; Cron wie vorher. Protokoll: ${PROTO:-Konsole}"
+    exit 1
+}
+
+if [ "$MIGRATION" = 1 ]; then
+    p "--- Bestand gefunden: ${ALTORCH#"$WURZEL"} -- migrate_from pre-uuo (U12)"
+    zeile="$(grep -m1 -E '^[[:space:]]*MODULES="\$\{MODULES:-[^}]*\}"' "$ALTORCH")"
+    liste="$(printf '%s' "$zeile" | sed -E 's/.*MODULES:-([^}]*)\}.*/\1/')"
+    [ -n "$zeile" ] && [ -n "$liste" ] || { fehl "Modulliste im Bestand nicht lesbar -- nichts geaendert"; exit 1; }
+    read -r -a LISTE <<<"$liste"
+    p "    Modulliste des Bestands: ${LISTE[*]}"
+    frei=80
+    for m in "${LISTE[@]}"; do
+        [[ "$m" =~ ^[a-z0-9_-]+$ ]] || { fehl "Modulname '$m' passt nicht zu NN-<name>.sh -- nichts geaendert"; exit 1; }
+        [ -f "$H/modules/update_${m}.sh" ] || { fehl "Modul $m in der Liste, Datei update_${m}.sh fehlt -- nichts geaendert"; exit 1; }
+        z="$(zahl_fuer "$m")"; [ -n "$z" ] || { z="$frei"; frei=$((frei + 1)); warn "Modul $m nicht in U2 -- bekommt $z"; }
+        PLAN_ALT+=("update_${m}.sh"); PLAN_NEU+=("${z}-update_${m}.sh")
+    done
+    [ "$(printf '%s\n' "${PLAN_NEU[@]}" | sort | uniq -d | wc -l)" = 0 ] || { fehl "Namenskonflikt im Plan -- nichts geaendert"; exit 1; }
+    bleib=""
+    for f in "$H"/modules/update_*.sh; do
+        [ -f "$f" ] || continue; b="${f##*/}"; drin=0
+        for a in "${PLAN_ALT[@]}"; do [ "$a" = "$b" ] && drin=1; done
+        [ "$drin" = 0 ] && bleib+=" $b"
+    done
+    [ -n "$bleib" ] && p "    nicht in der Liste, bleibt unter altem Namen (lief nie):$bleib"
+    neu_mitg=""
+    for m in $UUO_MITGELIEFERT; do for l in "${LISTE[@]}"; do [ "$l" = "$m" ] && neu_mitg+=" $m"; done; done
+    neu_mitg="${neu_mitg# }"
+    if [ -z "$UUO_MITGELIEFERT_GESETZT" ]; then UUO_MITGELIEFERT="$neu_mitg"; fi
+    p "    mitgelieferte Module ersetzen den Bestand: ${UUO_MITGELIEFERT:-keine}"
+
+    # Schritt 1: Sicherung einzeln, wie der Cron-Lauf
+    sm="$H/modules/update_fullbackup.sh"
+    if [ -f "$sm" ]; then
+        p "--- Schritt 1: Sicherung einzeln$([ "$DRY" = 1 ] && echo ' (Trockenlauf: nur Ziel pruefen)')"
+        als_benutzer env LOG_FILE="$UUO_LOG_FILE" BACKUP_DIR="$UUO_BACKUP_DIR" DRY_RUN="$DRY" bash "$sm"
+        rc=$?
+        [ "$rc" = 0 ] || { fehl "Sicherung rc=$rc -- ohne gelungene Sicherung keine Uebernahme, nichts geaendert"; exit 1; }
+        p "    Sicherung rc=0"
+    else
+        warn "kein Sicherungsmodul im Bestand -- Uebernahme ohne frischen Rollback-Anker"
+    fi
+
+    if [ "$DRY" = 1 ]; then
+        p "--- Schritte 2-5 (Trockenlauf)"
+        p "    WUERDE sichern nach $UUO_STATE/vor-uuo-$STEMPEL/: update_orchestrator.sh, modules/, Cron"
+        for i in "${!PLAN_ALT[@]}"; do p "    WUERDE umbenennen  ${PLAN_ALT[$i]} -> ${PLAN_NEU[$i]}"; done
+        p "    WUERDE update_orchestrator.sh durch einen Weiterleiter auf uuo ersetzen, dietpi-updateroutine durch /etc/cron.d/uuo"
+        reihe="$(printf '%s\n' "${PLAN_NEU[@]}" | LC_ALL=C sort | sed -E 's/^[0-9]{2}-update_//; s/\.sh$//' | tr '\n' ' ')"
+        [ "${reihe% }" = "${LISTE[*]}" ] || warn "Reihenfolge nach Umbenennung: ${reihe% } (Bestand: ${LISTE[*]})"
+    else
+        # Schritt 2: alles sichern
+        SICH="$S/vor-uuo-$STEMPEL"
+        p "--- Schritt 2: Bestand sichern nach ${SICH#"$WURZEL"}"
+        mkdir -p "$SICH" && cp -a "$H/modules" "$SICH/" && cp -p "$ALTORCH" "$SICH/update_orchestrator.sh" \
+            || { fehl "Sicherung des Bestands gescheitert -- nichts geaendert"; rm -rf -- "$SICH"; exit 1; }
+        ac="$(R /etc/cron.d/dietpi-updateroutine)"
+        if [ -f "$ac" ]; then cp -p "$ac" "$SICH/cron.dietpi-updateroutine" || { fehl "Cron nicht gesichert -- nichts geaendert"; rm -rf -- "$SICH"; exit 1; }; fi
+        n1="$(find "$H/modules" -type f | wc -l)"; n2="$(find "$SICH/modules" -type f | wc -l)"
+        [ "$n1" = "$n2" ] && [ "$n1" -gt 0 ] || { fehl "Sicherung unvollstaendig ($n2 von $n1) -- nichts geaendert"; rm -rf -- "$SICH"; exit 1; }
+        p "    gesichert: $n2 Dateien in modules/, Orchestrator$([ -f "$ac" ] && echo ', Cron')"
+
+        # Schritt 3: umbenennen, Kopf ergaenzen
+        p "--- Schritt 3: umbenennen (E5), Kopf ergaenzen (U3)"
+        for i in "${!PLAN_ALT[@]}"; do
+            a="$H/modules/${PLAN_ALT[$i]}"; n="$H/modules/${PLAN_NEU[$i]}"; m="${LISTE[$i]}"
+            [ -e "$n" ] && zurueck "Ziel ${PLAN_NEU[$i]} existiert schon"
+            if [ -n "$(kopf_wert "$a" modul)" ]; then
+                cp -p -- "$a" "$n.uuo-neu" || zurueck "Kopie $m"
+            else
+                proj=lokal; [ "$m" = briefkasten ] && proj=woa-l; ist_mitgeliefert "$m" && proj=uuo
+                { head -n1 -- "$a"; printf '# uuo-modul:   %s\n# uuo-fassung: 0.0.0\n# uuo-projekt: %s\n' "$m" "$proj"
+                  [ "$m" = fullbackup ] && printf '# uuo-rolle:   sicherung\n'
+                  tail -n +2 -- "$a"; } >"$n.uuo-neu" || zurueck "Kopf $m"
+                k=3; [ "$m" = fullbackup ] && k=4
+                { head -n1 -- "$n.uuo-neu"; tail -n +$((k + 2)) -- "$n.uuo-neu"; } | cmp -s - "$a" \
+                    || zurueck "Inhalt von $m nach Kopf veraendert"
+            fi
+            chmod --reference="$a" "$n.uuo-neu" 2>/dev/null; chmod +x "$n.uuo-neu"
+            [ "$ICH_ROOT" = 1 ] && chown --reference="$a" "$n.uuo-neu" 2>/dev/null
+            mv -f -- "$n.uuo-neu" "$n" && rm -f -- "$a" || zurueck "Umbenennen $m"
+            p "    ${PLAN_ALT[$i]} -> ${PLAN_NEU[$i]}"
+        done
+    fi
+fi
+
+# --- Programm und Bibliothek -----------------------------------------------
+p "--- Programm"
+BES="$UUO_BENUTZER:$GRUPPE"
+[ "$DRY" = 1 ] || { mkdir -p "$H/modules" "$H/templates" && { [ "$ICH_ROOT" = 0 ] || chown "$BES" "$H" "$H/modules" "$H/templates"; }; } \
+    || { [ "$MIGRATION" = 1 ] && zurueck "UUO_HOME nicht anlegbar"; fehl "UUO_HOME nicht anlegbar"; exit 1; }
+F=0
+lege "$H/uuo"     "$REPO/uuo"     0755 "$BES" || F=1
+lege "$H/VERSION" "$REPO/VERSION" 0644 "$BES" || F=1
+lege "$H/modules/lib_common.sh" "$REPO/modules/lib_common.sh" 0755 "$BES" || F=1
+[ -f "$REPO/modules/fullbackup.conf.example" ] && { lege "$H/modules/fullbackup.conf.example" "$REPO/modules/fullbackup.conf.example" 0644 "$BES" || F=1; }
+for t in "$REPO"/templates/*; do [ -f "$t" ] && { lege "$H/templates/${t##*/}" "$t" 0644 "$BES" vorlage || F=1; }; done
+lege_text "$(R /usr/local/bin/uuo)" 0755 - aufrufer "#!/bin/sh
+# uuo-aufrufer (install.sh) -- uuo liegt in $UUO_HOME
+exec /bin/bash $UUO_HOME/uuo \"\$@\"" || F=1
+
+p "--- Module (mitgeliefert: ${UUO_MITGELIEFERT:-keine})"
+for m in $UUO_MITGELIEFERT; do
+    q="$(repo_modul "$m")" || { warn "Modul $m: im Repo nicht eindeutig -- uebersprungen"; continue; }
+    [ -n "$q" ] || { warn "Modul $m: nicht im Repo -- uebersprungen"; continue; }
+    mapfile -t da < <(vor_ort "$m")
+    if [ "${#da[@]}" -gt 1 ]; then warn "Modul $m: ${#da[@]} Dateien vor Ort (${da[*]##*/}) -- unberuehrt"; continue; fi
+    if [ "${#da[@]}" = 0 ]; then lege "$H/modules/${q##*/}" "$q" 0755 "$BES" modul || F=1; continue; fi
+    v="${da[0]}"; vp="$(kopf_wert "$v" projekt)"; vf="$(kopf_wert "$v" fassung)"; qf="$(kopf_wert "$q" fassung)"
+    if [ "$vp" != uuo ]; then warn "Modul $m vor Ort gehoert Projekt '${vp:-ohne Kopf}' -- bleibt"; continue; fi
+    if [ -n "$vf" ] && ! aelter "$vf" "$qf"; then
+        merke modul "${v#"$WURZEL"}"; p "    unveraendert  ${v##*/} (vor Ort $vf, Repo $qf)"; continue
+    fi
+    p "    $m: ${vf:-ohne Fassung} -> $qf"
+    lege "$H/modules/${q##*/}" "$q" 0755 "$BES" modul || { F=1; continue; }
+    [ "$v" != "$H/modules/${q##*/}" ] && loesche "$v"
+done
+[ "$F" = 0 ] || { [ "$MIGRATION" = 1 ] && [ "$DRY" = 0 ] && zurueck "Dateien nicht geschrieben"; fehl "Dateien nicht geschrieben"; exit 1; }
+
+# --- Konfiguration ---------------------------------------------------------
+p "--- Konfiguration"
+if [ -f "$KONF" ]; then
+    p "    vorhanden, bleibt unveraendert  ${KONF#"$WURZEL"}"
+else
+    [ -e "$KONF" ] || KONF_NEU=1
+    inhalt="$(fuellen "$REPO/templates/uuo.conf.example")" || { fehl "Konfig-Vorlage"; exit 1; }
+    lege_text "$KONF" 0644 - konf "$inhalt" || F=1
+fi
+if ist_mitgeliefert fullbackup && [ ! -r "$(R /etc/backup/fullbackup.conf)" ]; then
+    warn "/etc/backup/fullbackup.conf fehlt: Die Sicherung hat kein Ziel, uuo pausiert beim ersten Lauf (U5). Vorlage: $UUO_HOME/modules/fullbackup.conf.example"
+fi
+if [ "$DRY" = 0 ]; then
+    mkdir -p "$S" && { [ "$ICH_ROOT" = 0 ] || chown "$BES" "$S"; } || F=1
+fi
+
+# --- Cron, Anmeldung, logrotate --------------------------------------------
+p "--- Cron, Anmeldung, logrotate"
+inhalt="$(fuellen "$REPO/templates/uuo.cron.template")" && lege_text "$(R /etc/cron.d/uuo)" 0644 - cron "$inhalt" || F=1
+if [ "$MIGRATION" = 1 ]; then loesche "$(R /etc/cron.d/dietpi-updateroutine)"; fi
+if [ -d "$(R /etc/bashrc.d)" ]; then md="$(R /etc/bashrc.d/uuo-meldung.sh)"; else md="$(R /etc/profile.d/uuo-meldung.sh)"; fi
+inhalt="$(fuellen "$REPO/templates/uuo-meldung.sh")" && lege_text "$md" 0644 - anmeldung "$inhalt" || F=1
+if [ -d "$(R /etc/logrotate.d)" ]; then
+    inhalt="$(fuellen "$REPO/templates/uuo.logrotate.template")" && lege_text "$(R /etc/logrotate.d/uuo)" 0644 - logrotate "$inhalt" || F=1
+else
+    warn "/etc/logrotate.d fehlt -- keine Logrotation fuer $UUO_LOG_FILE"
+fi
+if [ "$MIGRATION" = 1 ] || { [ -f "$ALTORCH" ] && head -n 3 "$ALTORCH" | grep -q '# uuo-weiterleiter'; }; then
+    lege_text "$ALTORCH" 0755 "$BES" weiterleiter "#!/bin/bash
+# uuo-weiterleiter (install.sh) -- der Bestand ist von uuo abgeloest.
+# Alter Aufruf bleibt gueltig: DRY_RUN=1 und MODULES=\"a b\" wirken wie zuvor.
+# Original: $UUO_STATE/vor-uuo-*/update_orchestrator.sh
+exec /bin/bash $UUO_HOME/uuo \"\$@\"" || F=1
+fi
+[ "$F" = 0 ] || { [ "$MIGRATION" = 1 ] && [ "$DRY" = 0 ] && zurueck "Systemdateien nicht geschrieben"; fehl "Systemdateien nicht geschrieben"; exit 1; }
+
+# --- Schritt 5 / Abschluss: erkennt uuo, was es soll? ----------------------
+if [ "$DRY" = 0 ]; then
+    liste="$(als_benutzer env UUO_CONF="$KONF" UUO_MODULE_DIR="$H/modules" bash "$H/uuo" --liste 2>&1)"; rc=$?
+    erkannt="$(printf '%s\n' "$liste" | awk '$2 != "(kein" && NF>2 {print $2}' | tr '\n' ' ')"; erkannt="${erkannt% }"
+    p "    uuo --liste (rc $rc): ${erkannt:-nichts}"
+    if [ "$MIGRATION" = 1 ]; then
+        soll="$(printf '%s\n' "${LISTE[@]}" | LC_ALL=C sort | tr '\n' ' ')"
+        ist="$(printf '%s\n' $erkannt | LC_ALL=C sort | tr '\n' ' ')"
+        [ "$rc" = 0 ] && [ "$soll" = "$ist" ] || zurueck "erkannt '${erkannt}', Bestand '${LISTE[*]}'"
+        p "    Schritt 5: genau die Module des Bestands erkannt (${#LISTE[@]})"
+    else
+        [ "$rc" = 0 ] && [ -n "$erkannt" ] || { fehl "uuo erkennt keine Module"; exit 1; }
+    fi
+    v="$(bash "$H/uuo" --version 2>&1)"
+    [ "$v" = "uuo $(head -n1 "$REPO/VERSION")" ] || { fehl "uuo --version meldet '$v'"; exit 1; }
+    manifest_schreiben || exit 1
+fi
+p "=== $([ "$DRY" = 1 ] && echo 'Trockenlauf fertig, nichts geaendert' || echo "fertig: $AENDERUNGEN Datei(en) geschrieben$([ "$MIGRATION" = 1 ] && echo ", Bestand uebernommen, Rueckweg: install.sh --uninstall --bestand-zurueck")") ==="
+exit 0

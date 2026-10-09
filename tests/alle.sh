@@ -17,10 +17,12 @@ stufe() {  # stufe <name> <befehl...>
         rot=$((rot + 1))
     fi
 }
-syntax() { local f r=0; for f in uuo modules/*.sh pc/*.sh tests/*.sh templates/*.sh; do bash -n "$f" || { echo "SYNTAX $f"; r=1; }; done; echo "bash -n"; return $r; }
+syntax() { local f r=0; for f in uuo install.sh modules/*.sh pc/*.sh tests/*.sh templates/*.sh; do bash -n "$f" || { echo "SYNTAX $f"; r=1; }; done; echo "bash -n"; return $r; }
 stufe Syntax       syntax
 stufe uuo          bash tests/test_uuo.sh
 stufe fullbackup   bash tests/test_fullbackup_rc.sh
 stufe Gegenprobe   bash tests/gegenprobe_uuo.sh
+stufe install      bash tests/test_install.sh
+stufe Gegenprobe-install bash tests/gegenprobe_install.sh
 echo "--- $rot Stufe(n) rot"
 exit "$rot"

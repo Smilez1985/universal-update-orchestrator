@@ -5,8 +5,9 @@
 **Status: pre-alpha, untagged** (version in `VERSION`). This repository
 contains design, roadmap and changelog plus the orchestrator, library,
 bundled modules and tests. These were imported from a running update routine
-and parameterised. Installer and templates are still missing (see
-[docs/ROADMAP.md](docs/ROADMAP.md)). Design documents are in German.
+and parameterised, plus the installer. Module templates are still missing (see
+[docs/ROADMAP.md](docs/ROADMAP.md)). The installer has not yet run on real
+hardware. Design documents are in German.
 
 ---
 
@@ -35,7 +36,8 @@ piece of software that ships its own module.
 | System | `modules/20-update_system.sh` | apt + dietpi-update |
 | pishrink | `modules/25-update_pishrink.sh` | keeps the shrinking tool current |
 | PC part | `pc/` | shrinks the image on a PC (WSL), not on the device |
-| Templates | `templates/` | cron entry; module templates to follow |
+| Installer | `install.sh` | installation, takeover of an existing routine, removal |
+| Templates | `templates/` | cron, configuration, login notice, logrotate; module templates to follow |
 
 **uuo does not ship modules for specific software (web server, password
 service, …).** Whoever uses uuo builds their module from the template,
@@ -57,6 +59,22 @@ woa-l with `90-update_briefkasten.sh`.
 bash, sudo, cron, apt. So far only tested on the device the code was
 taken from (DietPi, arm64).
 
+## Installation
+
+```sh
+sudo bash install.sh --dry-run     # shows what would happen, changes nothing
+sudo bash install.sh               # installs or brings it up to the repo state
+sudo bash install.sh --uninstall [--bestand-zurueck]
+```
+
+A second run changes nothing. If the installer finds the old routine
+(`update_orchestrator.sh` with a fixed module list), it takes it over: run
+the backup on its own, save the old state to `/var/lib/uuo/vor-uuo-<time>/`,
+rename the modules with an order number, replace cron and check that uuo
+detects exactly the same modules. Otherwise it rolls back.
+Log: `/var/lib/uuo/logs/install-<time>.log`. An existing
+`/etc/uuo/uuo.conf` is left untouched.
+
 ## Usage
 
 ```sh
@@ -71,7 +89,7 @@ pause after a failed backup, rc 10), `--quittieren` (marks the login
 notice as read). If uuo is already running, a
 second call exits with rc 75.
 
-Tests: `bash tests/alle.sh` (syntax, tests, counter-check; rc = number of failed stages).
+Tests: `bash tests/alle.sh` (syntax, tests, counter-checks; rc = number of failed stages).
 
 ## Documents
 

@@ -5,8 +5,9 @@
 **Status: Pre-Alpha, ohne Tag** (Fassung in `VERSION`). Das Repo enthält
 Design, Roadmap und Changelog sowie Orchestrator, Bibliothek, die
 mitgelieferten Module und Tests. Diese sind aus einer laufenden Update-Routine
-übernommen und variablisiert. Installer und Vorlagen fehlen noch
-(siehe [docs/ROADMAP.md](docs/ROADMAP.md)).
+übernommen und variablisiert, dazu der Installer. Modulvorlagen fehlen noch
+(siehe [docs/ROADMAP.md](docs/ROADMAP.md)). Auf echter Hardware ist der
+Installer noch nicht gelaufen.
 
 ---
 
@@ -37,7 +38,8 @@ danach jede Software, die ein eigenes Modul mitbringt.
 | System | `modules/20-update_system.sh` | apt + dietpi-update |
 | pishrink | `modules/25-update_pishrink.sh` | hält das Verkleinerungswerkzeug aktuell |
 | PC-Teil | `pc/` | verkleinert das Abbild auf einem PC (WSL), nicht auf dem Gerät |
-| Vorlagen | `templates/` | Cron-Eintrag; Modulvorlagen folgen |
+| Installer | `install.sh` | Installation, Übernahme einer bestehenden Routine, Deinstallation |
+| Vorlagen | `templates/` | Cron, Konfiguration, Anmeldemeldung, logrotate; Modulvorlagen folgen |
 
 **Module für eine bestimmte Software (Webserver, Passwortdienst, …)
 liefert uuo nicht mit.** Wer uuo nutzt, baut sein Modul aus der Vorlage,
@@ -59,6 +61,22 @@ Beispiel ist woa-l mit `90-update_briefkasten.sh`.
 bash, sudo, cron, apt. Getestet bisher nur auf dem Gerät, von dem der
 Bestand stammt (DietPi, arm64).
 
+## Installation
+
+```sh
+sudo bash install.sh --dry-run     # zeigt, was geschähe, ändert nichts
+sudo bash install.sh               # installiert bzw. bringt auf den Stand des Repos
+sudo bash install.sh --uninstall [--bestand-zurueck]
+```
+
+Ein zweiter Lauf ändert nichts. Findet der Installer die alte Routine
+(`update_orchestrator.sh` mit fester Modulliste), übernimmt er sie: erst
+die Sicherung einzeln, dann den Bestand nach `/var/lib/uuo/vor-uuo-<zeit>/`
+sichern, die Module mit Ordnungszahl umbenennen, Cron ersetzen und prüfen,
+dass uuo genau dieselben Module erkennt. Sonst geht er den Rückweg.
+Protokoll: `/var/lib/uuo/logs/install-<zeit>.log`. Eine vorhandene
+`/etc/uuo/uuo.conf` bleibt unverändert.
+
 ## Aufruf
 
 ```sh
@@ -73,7 +91,7 @@ zuerst), `--ohne-sicherung`, `--liste`, `--version`, `--freigeben`
 `--quittieren` (Meldung beim Anmelden als gelesen markieren). Läuft uuo schon,
 endet ein zweiter Aufruf mit rc 75.
 
-Tests: `bash tests/alle.sh` (Syntax, Tests, Gegenprobe; rc = Zahl roter Stufen).
+Tests: `bash tests/alle.sh` (Syntax, Tests, Gegenproben; rc = Zahl roter Stufen).
 
 ## Dokumente
 
