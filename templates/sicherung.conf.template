@@ -1,0 +1,36 @@
+# /etc/uuo/module/<name>.conf -- Konfiguration eines Sicherungsmoduls aus
+# templates/sicherung.sh.template (DESIGN U5, U16). Wird eingelesen (bash).
+# Jede Funktion gibt 0 bei Erfolg zurueck. Protokoll mit log/log_ok/log_err
+# (lib_common). Ins Protokoll gehoert die Ausgabe des gescheiterten Befehls
+# und sein rc, keine Vermutung (U14.4).
+
+ZIEL_VERZ="/mnt/<ziel>/<sicherungsordner>"
+
+# Pflicht: Ist das Ziel so nutzbar, wie das Schreiben es braucht?
+# (eingehaengt, beschreibbar -- am besten Probedatei schreiben und lesen)
+ziel_pruefen() {
+    [ -d "$ZIEL_VERZ" ] && [ -w "$ZIEL_VERZ" ]
+}
+
+# Pflicht: Ziel wiederherstellen (z. B. Freigabe neu einhaengen). Danach
+# ruft die Vorlage ziel_pruefen erneut.
+ziel_reparieren() {
+    return 1
+}
+
+# Pflicht: der kleine Stand, der JEDEN Lauf entsteht (Konfiguration,
+# Datenbanken). Scheitert er, ist das rc 10: kein Rollback-Anker.
+# Gross uebertragen in Abschnitten in eine .part-Datei, erst nach der
+# Groessenpruefung umbenennen (U14.5).
+datenstand_schreiben() {
+    return 1
+}
+
+# Wahlweise, nur zusammen: der grosse Stand (z. B. Abbild des Systems).
+# Scheitert er, ist das rc 11: Teilsicherung. Zustandsmarken zuletzt
+# schreiben, nach dem letzten Schritt, der scheitern kann (U14.6).
+# vollstand_noetig()    { return 1; }
+# vollstand_schreiben() { return 1; }
+
+# Wahlweise: wird beim Ende immer aufgerufen (z. B. Freigabe aushaengen).
+# aufraeumen() { :; }

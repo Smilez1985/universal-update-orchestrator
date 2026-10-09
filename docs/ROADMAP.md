@@ -25,10 +25,9 @@ Nur Vorhaben, nach Priorität.
 - `pihole-shrink.sh`: pishrink aus dem pishrink-Modul statt eigenem Download
 
 ## 8. Vorlagen (U16)
-- `modul.sh.template` mit `QUELLE_ART` github-release / apt / skript / eigener-updater, aus den Live-Modulen abgeleitet
-- `sicherung.sh.template` (rc 10/11, `--reparieren`)
-- Architektur ermitteln statt fest `arm64`; Pfade nur über die Konfig
-- Test: Ein aus der Vorlage gebautes Modul läuft im Trockenlauf durch
+- Die vier Softwaremodule des Bestands als ausgefüllte Konfigurationen nachbauen und gegen das Original im Trockenlauf vergleichen
+- `fullbackup` auf die Sicherungsvorlage umstellen
+- Lieferform Container-Registry (vaultwarden holt das Binary aus dem Image) als eigene `QUELLE_ART` oder Einhängestelle
 
 ## 9. woa-l
 - woa-l-Installer ruft `install.sh` auf, baut `90-update_briefkasten.sh` aus der Vorlage und legt es mit seinem Melder ab

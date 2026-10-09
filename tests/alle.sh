@@ -24,5 +24,9 @@ stufe fullbackup   bash tests/test_fullbackup_rc.sh
 stufe Gegenprobe   bash tests/gegenprobe_uuo.sh
 stufe install      bash tests/test_install.sh
 stufe Gegenprobe-install bash tests/gegenprobe_install.sh
+stufe Modulvorlage  bash tests/test_modulvorlage.sh
+stufe Gegenprobe-Modulvorlage bash tests/gegenprobe_modulvorlage.sh
+stufe Sicherungsvorlage bash tests/test_sicherungsvorlage.sh
+stufe Gegenprobe-Sicherungsvorlage bash tests/gegenprobe_sicherungsvorlage.sh
 echo "--- $rot Stufe(n) rot"
 exit "$rot"

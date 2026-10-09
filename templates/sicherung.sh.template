@@ -1,0 +1,103 @@
+#!/bin/bash
+# uuo-modul:   <name>
+# uuo-fassung: 0.0.1
+# uuo-projekt: <projekt>
+# uuo-rolle:   sicherung
+#
+# Aus templates/sicherung.sh.template (uuo, DESIGN U5, U16). So entsteht ein
+# Sicherungsmodul:
+#   1. kopieren nach  $UUO_HOME/modules/10-update_<name>.sh
+#   2. NUR den Kopf ausfuellen (uuo-modul = <name>)
+#   3. templates/sicherung.conf.template nach /etc/uuo/module/<name>.conf
+#      kopieren und die Funktionen ausfuellen
+# Der Ablauf unten wird nicht geaendert. uuo kennt nur seine Exitcodes:
+#   0   Sicherung steht (Datenstand; Vollstand, falls faellig)
+#   10  KEIN Rollback-Anker: Datenstand nicht geschrieben. uuo wartet, ruft
+#       --reparieren und versucht es erneut; danach pausiert es alle Updates.
+#   11  Teilsicherung: Datenstand steht, der faellige Vollstand nicht.
+#   --reparieren: 0 = Ziel wieder nutzbar, sonst 1.
+# Grenze zwischen 10 und 11 ist der geschriebene Datenstand -- er ist der
+# Rueckfallpunkt fuer alle folgenden Module (DESIGN §4).
+
+set -uo pipefail
+SELBST="${BASH_SOURCE[0]}"
+HIER="$(cd -- "$(dirname -- "$SELBST")" && pwd)"
+
+kopf() {
+    head -n 20 -- "$SELBST" 2>/dev/null \
+        | sed -n "s/^#[[:space:]]*uuo-$1:[[:space:]]*\([^[:space:]]*\).*/\1/p" | head -n1
+}
+NAME="$(kopf modul)"
+if ! [[ "$NAME" =~ ^[a-z0-9_-]+$ ]]; then
+    echo "Modulkopf unvollstaendig: uuo-modul fehlt oder ist kein Name (${NAME:-leer}) -- ${SELBST}" >&2
+    exit 10
+fi
+LOG_TAG="$(printf '%s' "$NAME" | tr '[:lower:]' '[:upper:]')"
+# shellcheck source=/dev/null
+source "${HIER}/lib_common.sh"
+
+KONF="${UUO_MODUL_KONF_DIR:-/etc/uuo/module}/${NAME}.conf"
+if [ ! -r "$KONF" ]; then
+    log_err "Konfiguration fehlt: ${KONF} -- eine Sicherung ohne Ziel ist kein Anker"
+    exit 10
+fi
+aufraeumen() { :; }
+# shellcheck source=/dev/null
+source "$KONF"
+trap aufraeumen EXIT
+
+# Pflicht: ohne diese Funktionen sichert das Modul nichts -- und eine
+# Sicherung, die nichts sichert, ist kein Anker (rc 10, nie still 0).
+fehlt=""
+for f in ziel_pruefen ziel_reparieren datenstand_schreiben; do
+    declare -F "$f" >/dev/null || fehlt+=" $f"
+done
+if [ -n "$fehlt" ]; then
+    log_err "Konfiguration ${KONF} definiert nicht:${fehlt} -- kein Rollback-Anker"
+    exit 10
+fi
+# Wahlweise: Vollstand (z. B. ganzes Abbild). Ohne die beiden gibt es nur
+# den Datenstand.
+VOLL=0
+if declare -F vollstand_noetig >/dev/null && declare -F vollstand_schreiben >/dev/null; then VOLL=1
+elif declare -F vollstand_noetig >/dev/null || declare -F vollstand_schreiben >/dev/null; then
+    log_err "vollstand_noetig und vollstand_schreiben nur zusammen -- ${KONF}"
+    exit 10
+fi
+
+# --- Reparatur (aufgerufen von uuo nach rc 10) -----------------------------
+if [ "${1:-}" = "--reparieren" ]; then
+    log "Reparatur: Ziel pruefen und wiederherstellen"
+    if ziel_reparieren && ziel_pruefen; then
+        log_ok "Reparatur: Ziel wieder nutzbar"; exit 0
+    fi
+    log_err "Reparatur: Ziel weiterhin nicht nutzbar"; exit 1
+fi
+
+# --- Hauptlauf -------------------------------------------------------------
+log "Sicherung: Datenstand immer$([ "$VOLL" = 1 ] && echo ', Vollstand wenn noetig')"
+if ! ziel_pruefen; then
+    log_err "Ziel nicht nutzbar -- kein Rollback-Anker"; exit 10
+fi
+if [ "$DRY_RUN" = "1" ]; then
+    if [ "$VOLL" = 1 ]; then
+        vollstand_noetig && v="FAELLIG" || v="nicht noetig"
+        log "    Vollstand diesmal: ${v}"
+    fi
+    log_ok "Trockenlauf: Ziel nutzbar, es wurde nichts geschrieben"; exit 0
+fi
+
+if ! datenstand_schreiben; then
+    log_err "Datenstand nicht geschrieben -- kein Rollback-Anker"; exit 10
+fi
+log_ok "Datenstand steht"
+
+[ "$VOLL" = 1 ] || { log_ok "Sicherung abgeschlossen"; exit 0; }
+if ! vollstand_noetig; then
+    log_ok "Vollstand nicht noetig -- Sicherung abgeschlossen"; exit 0
+fi
+if ! vollstand_schreiben; then
+    log_warn "Vollstand gescheitert -- Datenstand steht, Teilsicherung"; exit 11
+fi
+log_ok "Sicherung abgeschlossen (Datenstand und Vollstand)"
+exit 0

@@ -1,0 +1,42 @@
+# /etc/uuo/module/<name>.conf -- Konfiguration eines Moduls aus
+# templates/modul.sh.template (DESIGN U16). Wird vom Modul eingelesen (bash).
+# Nur ausfuellen, was die gewaehlte QUELLE_ART braucht.
+
+# Lieferform: github-release | apt | skript | eigener-updater
+QUELLE_ART="github-release"
+
+# --- allen gemeinsam -------------------------------------------------------
+ZIEL="/usr/bin/<programm>"          # Datei, die getauscht bzw. gesichert wird
+DIENST="<dienst>"                   # systemd-Dienst; leer = keiner
+DIENST_BENUTZER=""                  # leer = User= aus der Unit, sonst root
+VERSION_ARGS=(--version)            # gibt die Fassung aus (erste Zahl x.y[.z])
+# Pruefung des NEUEN Builds gegen die echte Konfiguration, als Dienstbenutzer.
+# {neu} steht fuer den Pfad der neuen Datei; leer = keine Pruefung.
+PRUEF_ARGS=()                       # z. B. (validate --config /etc/<prog>/<datei>)
+HEALTH_URL=""                       # optional, muss nach dem Tausch 200 liefern
+
+# --- github-release --------------------------------------------------------
+GH_REPO="<besitzer>/<repo>"
+ASSET_MUSTER="<prog>_{version}_linux_{arch}.deb"   # {version} ohne v, {arch} = dpkg-Architektur
+FORMAT="deb"                        # binaer | deb | tar.gz
+PFAD_IM_PAKET="usr/bin/<programm>"  # fester Pfad im Paket, keine Suche (U14.3)
+DOWNLOAD_URL=""                     # statt Asset, z. B. eigener Build-Dienst mit {version}/{arch}
+
+# --- apt -------------------------------------------------------------------
+PAKET=""
+PAKET_HALTEN=""                     # Paket, das nach dem Lauf auf hold bleibt
+
+# --- skript ----------------------------------------------------------------
+SKRIPT_URL=""                       # einzelne Datei, Fassung steht darin (version="x.y")
+
+# --- eigener-updater -------------------------------------------------------
+UPDATE_BEFEHL=""                    # z. B. "<prog> -up"
+SICHERUNG_PFADE=()                  # Verzeichnisse, die vorher als Archiv gesichert werden
+
+# --- Einhaengestellen (optional) -------------------------------------------
+# rc != 0 aus vor_* oder zusatz_pruefung bricht ab (Bestand unveraendert),
+# aus nach_tausch loest er den Rollback aus.
+# zusatz_pruefung() { "$1" list-modules | grep -q '<modul>'; }
+# vor_sicherung()  { :; }
+# vor_tausch()     { :; }
+# nach_tausch()    { :; }

@@ -31,6 +31,8 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - `install.sh --uninstall` entfernt nur, was zu uuo gehört; `--bestand-zurueck` holt die alte Routine zurück
 - `uuo` ohne Pfad aufrufbar
 - Protokoll der Update-Routine wird monatlich rotiert, 12 bleiben
+- Modulvorlage `templates/modul.sh.template` mit Konfiguration: Lieferformen GitHub-Release, apt, Einzelskript und eigener Updater, Prüfung gegen die echte Konfiguration vor dem Tausch, Rollback
+- Sicherungsvorlage `templates/sicherung.sh.template` mit Konfiguration: Datenstand, wahlweise Vollstand, Reparatur
 
 ### Geändert
 - Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`

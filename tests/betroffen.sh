@@ -41,5 +41,13 @@ if hat '^(install\.sh|uuo|VERSION|modules/|templates/|tests/test_install\.sh|tes
     stufe install bash tests/test_install.sh
     hat '^tests/(test_install|gegenprobe_install)\.sh$' && stufe Gegenprobe-install bash tests/gegenprobe_install.sh
 fi
+if hat '^(templates/modul\.sh\.template|modules/lib_common\.sh|tests/test_modulvorlage\.sh|tests/gegenprobe_modulvorlage\.sh)$'; then
+    stufe Modulvorlage bash tests/test_modulvorlage.sh
+    hat '^tests/(test_modulvorlage|gegenprobe_modulvorlage)\.sh$' && stufe Gegenprobe-Modulvorlage bash tests/gegenprobe_modulvorlage.sh
+fi
+if hat '^(templates/sicherung\.sh\.template|uuo|modules/lib_common\.sh|tests/test_sicherungsvorlage\.sh|tests/gegenprobe_sicherungsvorlage\.sh)$'; then
+    stufe Sicherungsvorlage bash tests/test_sicherungsvorlage.sh
+    hat '^tests/(test_sicherungsvorlage|gegenprobe_sicherungsvorlage)\.sh$' && stufe Gegenprobe-Sicherungsvorlage bash tests/gegenprobe_sicherungsvorlage.sh
+fi
 echo "--- $lief Stufe(n), $rot rot (ganze Suite: GitHub-CI)"
 exit "$rot"

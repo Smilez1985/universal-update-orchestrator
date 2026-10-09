@@ -5,8 +5,8 @@
 **Status: Pre-Alpha, ohne Tag** (Fassung in `VERSION`). Das Repo enthält
 Design, Roadmap und Changelog sowie Orchestrator, Bibliothek, die
 mitgelieferten Module und Tests. Diese sind aus einer laufenden Update-Routine
-übernommen und variablisiert, dazu der Installer. Modulvorlagen fehlen noch
-(siehe [docs/ROADMAP.md](docs/ROADMAP.md)). Auf echter Hardware ist der
+übernommen und variablisiert, dazu der Installer und die Modulvorlagen
+(Stand: [docs/ROADMAP.md](docs/ROADMAP.md)). Auf echter Hardware ist der
 Installer noch nicht gelaufen.
 
 ---
@@ -39,11 +39,22 @@ danach jede Software, die ein eigenes Modul mitbringt.
 | pishrink | `modules/25-update_pishrink.sh` | hält das Verkleinerungswerkzeug aktuell |
 | PC-Teil | `pc/` | verkleinert das Abbild auf einem PC (WSL), nicht auf dem Gerät |
 | Installer | `install.sh` | Installation, Übernahme einer bestehenden Routine, Deinstallation |
-| Vorlagen | `templates/` | Cron, Konfiguration, Anmeldemeldung, logrotate; Modulvorlagen folgen |
+| Vorlagen | `templates/` | Modul- und Sicherungsvorlage, Cron, Konfiguration, Anmeldemeldung, logrotate |
 
 **Module für eine bestimmte Software (Webserver, Passwortdienst, …)
-liefert uuo nicht mit.** Wer uuo nutzt, baut sein Modul aus der Vorlage,
-füllt die Variablen aus und liefert es mit seiner Software aus. Ein
+liefert uuo nicht mit.** Wer uuo nutzt, baut sein Modul aus der Vorlage
+und liefert es mit seiner Software aus:
+
+```sh
+cp templates/modul.sh.template /opt/uuo/modules/50-update_meinprog.sh
+#   im Kopf: uuo-modul: meinprog, uuo-projekt: <projekt>
+cp templates/modul.conf.template /etc/uuo/module/meinprog.conf
+#   ausfüllen: QUELLE_ART, ZIEL, DIENST, Prüfbefehl, Quelle
+```
+
+Der Ablauf (laden → gegen die echte Konfiguration prüfen → sichern →
+tauschen → prüfen → ggf. Rollback) steht in der Vorlage und wird nicht
+neu geschrieben. Ein
 Beispiel ist woa-l mit `90-update_briefkasten.sh`.
 
 ## Ordnungszahlen

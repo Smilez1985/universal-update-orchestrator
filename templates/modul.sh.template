@@ -1,0 +1,276 @@
+#!/bin/bash
+# uuo-modul:   <name>
+# uuo-fassung: 0.0.1
+# uuo-projekt: <projekt>
+#
+# Aus templates/modul.sh.template (uuo, DESIGN U16). So entsteht ein Modul:
+#   1. kopieren nach  $UUO_HOME/modules/NN-update_<name>.sh  (Zahl nach U2)
+#   2. hier oben NUR den Kopf ausfuellen (uuo-modul = <name>)
+#   3. templates/modul.conf.template nach /etc/uuo/module/<name>.conf
+#      kopieren und ausfuellen
+# Der Ablauf unten wird nicht geaendert. Was eine Software zusaetzlich
+# braucht, gehoert in eine Einhaengestelle der Konfiguration (vor_sicherung,
+# vor_tausch, nach_tausch, zusatz_pruefung) -- nicht in eine Kopie hier.
+#
+# Ablauf (U14): Gate -> laden -> pruefen (als Dienstbenutzer, auf einer
+# Kopie) -> sichern -> tauschen -> pruefen -> ggf. Rollback.
+# Exitcodes (DESIGN §4): 0 OK, nichts zu tun oder Quelle verschoben
+# (WARNUNG); 1 Fehler, Bestand unveraendert oder Rollback gelaufen.
+# FORCE_UPDATE=1 bezieht neu, auch bei gleicher Fassung.
+
+set -uo pipefail
+SELBST="${BASH_SOURCE[0]}"
+HIER="$(cd -- "$(dirname -- "$SELBST")" && pwd)"
+
+kopf() {
+    head -n 20 -- "$SELBST" 2>/dev/null \
+        | sed -n "s/^#[[:space:]]*uuo-$1:[[:space:]]*\([^[:space:]]*\).*/\1/p" | head -n1
+}
+NAME="$(kopf modul)"
+if ! [[ "$NAME" =~ ^[a-z0-9_-]+$ ]]; then
+    echo "Modulkopf unvollstaendig: uuo-modul fehlt oder ist kein Name (${NAME:-leer}) -- ${SELBST}" >&2
+    exit 1
+fi
+LOG_TAG="$(printf '%s' "$NAME" | tr '[:lower:]' '[:upper:]')"
+# shellcheck source=/dev/null
+source "${HIER}/lib_common.sh"
+UUO_TMP="${UUO_TMP:-/var/tmp}"
+
+# --- Vorgaben; die Konfiguration ueberschreibt -----------------------------
+QUELLE_ART=""; ZIEL=""; DIENST=""; DIENST_BENUTZER=""; HEALTH_URL=""
+declare -a VERSION_ARGS=(--version) PRUEF_ARGS=()
+GH_REPO=""; ASSET_MUSTER=""; FORMAT="binaer"; PFAD_IM_PAKET=""; DOWNLOAD_URL=""
+PAKET=""; PAKET_HALTEN=""
+SKRIPT_URL=""; VERSION_MUSTER='version="\{0,1\}v\{0,1\}\([0-9][0-9.]*\)'
+UPDATE_BEFEHL=""; declare -a SICHERUNG_PFADE=()
+GH_API="${GH_API:-https://api.github.com}"
+vor_sicherung()   { :; }
+vor_tausch()      { :; }
+nach_tausch()     { :; }
+zusatz_pruefung() { :; }
+
+KONF="${UUO_MODUL_KONF_DIR:-/etc/uuo/module}/${NAME}.conf"
+if [ ! -r "$KONF" ]; then
+    log_err "Konfiguration fehlt: ${KONF} (Vorlage templates/modul.conf.template)"
+    exit 1
+fi
+# shellcheck source=/dev/null
+source "$KONF"
+
+case "$QUELLE_ART" in
+    github-release) [ -n "$GH_REPO" ] && { [ -n "$ASSET_MUSTER" ] || [ -n "$DOWNLOAD_URL" ]; } && [ -n "$ZIEL" ] \
+                        || { log_err "github-release braucht GH_REPO, ASSET_MUSTER oder DOWNLOAD_URL, ZIEL (${KONF})"; exit 1; }
+                    case "$FORMAT" in binaer) ;; deb|tar.gz) [ -n "$PFAD_IM_PAKET" ] \
+                        || { log_err "FORMAT ${FORMAT} braucht PFAD_IM_PAKET (fester Pfad, U14.3)"; exit 1; } ;;
+                        *) log_err "FORMAT unbekannt: ${FORMAT}"; exit 1 ;; esac ;;
+    apt)            [ -n "$PAKET" ] || { log_err "apt braucht PAKET (${KONF})"; exit 1; } ;;
+    skript)         [ -n "$SKRIPT_URL" ] && [ -n "$ZIEL" ] || { log_err "skript braucht SKRIPT_URL und ZIEL (${KONF})"; exit 1; } ;;
+    eigener-updater) [ -n "$UPDATE_BEFEHL" ] && [ "${#SICHERUNG_PFADE[@]}" -gt 0 ] \
+                        || { log_err "eigener-updater braucht UPDATE_BEFEHL und SICHERUNG_PFADE (${KONF})"; exit 1; } ;;
+    *)              log_err "QUELLE_ART unbekannt oder leer: '${QUELLE_ART}' (${KONF})"; exit 1 ;;
+esac
+
+# --- Hilfen ----------------------------------------------------------------
+architektur() {  # nie fest (DESIGN §10)
+    local a; a="$(dpkg --print-architecture 2>/dev/null)"
+    if [ -z "$a" ]; then
+        case "$(uname -m)" in
+            aarch64|arm64) a=arm64 ;; x86_64) a=amd64 ;; armv7l|armv6l) a=armhf ;; *) a="$(uname -m)" ;;
+        esac
+    fi
+    printf '%s' "$a"
+}
+zahl() { grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1; }
+fassung_bin()    { "$1" "${VERSION_ARGS[@]}" 2>&1 | zahl; }
+fassung_skript() { sed -n "s/.*${VERSION_MUSTER}.*/\1/p" "$1" 2>/dev/null | head -n1 | zahl; }
+fassung_ist() {
+    case "$QUELLE_ART" in
+        skript) [ -f "$ZIEL" ] && fassung_skript "$ZIEL" ;;
+        apt)    LC_ALL=C apt-cache policy "$PAKET" 2>/dev/null | awk '/Installed:/ {print $2}' ;;
+        *)      [ -n "$ZIEL" ] && [ -x "$ZIEL" ] && fassung_bin "$ZIEL" ;;
+    esac
+}
+ist_elf() { [ "$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "7f454c46" ]; }
+ausgabe_kurz() { printf '%s' "$1" | tail -n 3 | tr '\n' ' '; }
+dienst_stop()  { [ -n "$DIENST" ] && { run "stop ${DIENST}" sudo systemctl stop "$DIENST" || true; }; return 0; }
+dienst_start() { [ -n "$DIENST" ] && { run "start ${DIENST}" sudo systemctl start "$DIENST" || true; }; return 0; }
+halten() { [ -n "$PAKET_HALTEN" ] && [ "$DRY_RUN" != "1" ] && sudo apt-mark hold "$PAKET_HALTEN" >/dev/null 2>&1; return 0; }
+
+TMP_DIR=""; PRUEF_DIR=""
+aufraeumen() {
+    [ -n "$TMP_DIR" ] && rm -rf -- "$TMP_DIR"
+    [ -n "$PRUEF_DIR" ] && sudo rm -rf -- "$PRUEF_DIR"
+    halten
+}
+trap aufraeumen EXIT
+TMP_DIR="$(mktemp -d "${UUO_TMP}/uuo-${NAME}.XXXXXX" 2>/dev/null)" || TMP_DIR=""
+if [ -z "$TMP_DIR" ] || [ ! -d "$TMP_DIR" ]; then
+    log_err "Kein Arbeitsverzeichnis in ${UUO_TMP} -- Bestand unveraendert"; exit 1
+fi
+
+# --- 1. Gate ---------------------------------------------------------------
+CUR="$(fassung_ist)"
+REL_JSON=""; NEU=""; URL=""
+case "$QUELLE_ART" in
+    github-release)
+        [ -n "$CUR" ] || { log_err "Laufende Fassung nicht lesbar (${ZIEL} ${VERSION_ARGS[*]}) -- Gate kann nicht entscheiden"; exit 1; }
+        REL_JSON="$(curl -sSL --max-time 30 "${GH_API}/repos/${GH_REPO}/releases/latest" 2>/dev/null)"
+        NEU="$(printf '%s' "$REL_JSON" | grep -m1 '"tag_name"' | cut -d'"' -f4 | sed 's/^v//')"
+        [ -n "$NEU" ] || { log_warn "Release-API nicht lesbar (${GH_REPO}) -- Update verschoben, Bestand unveraendert"; exit 0; }
+        ;;
+    skript)
+        [ -n "$CUR" ] || { log_err "Fassung in ${ZIEL} nicht lesbar (Muster ${VERSION_MUSTER}) -- Gate kann nicht entscheiden"; exit 1; }
+        if ! curl -fsSL --max-time 60 "$SKRIPT_URL" -o "${TMP_DIR}/neu" 2>/dev/null || [ ! -s "${TMP_DIR}/neu" ]; then
+            log_warn "Quelle nicht lesbar (${SKRIPT_URL}) -- Update verschoben, Bestand unveraendert"; exit 0
+        fi
+        NEU="$(fassung_skript "${TMP_DIR}/neu")"
+        [ -n "$NEU" ] || { log_err "Fassung im neuen Skript nicht lesbar -- Bestand unveraendert"; exit 1; }
+        ;;
+    apt)
+        [ -n "$CUR" ] || { log_err "apt-cache policy ${PAKET}: installierte Fassung nicht lesbar"; exit 1; }
+        if apt_upgrade_available "$PAKET"; then NEU="$(apt_candidate_version "$PAKET")"; else NEU="$CUR"; fi
+        ;;
+    eigener-updater)
+        NEU="(entscheidet der Updater)"
+        ;;
+esac
+log "Installiert: ${CUR:-unbekannt}   Verfuegbar: ${NEU}"
+if [ "$QUELLE_ART" != eigener-updater ] && [ "${FORCE_UPDATE:-0}" != "1" ] && [ "$CUR" = "$NEU" ]; then
+    log_ok "Kein Update verfuegbar -- nichts zu tun (FORCE_UPDATE=1 erzwingt einen Neubezug)"
+    exit 0
+fi
+
+# --- 2. laden --------------------------------------------------------------
+NEW=""
+ARCH="$(architektur)"
+if [ "$QUELLE_ART" = github-release ]; then
+    if [ -n "$DOWNLOAD_URL" ]; then
+        URL="${DOWNLOAD_URL//\{version\}/$NEU}"; URL="${URL//\{arch\}/$ARCH}"
+    else
+        asset="${ASSET_MUSTER//\{version\}/$NEU}"; asset="${asset//\{arch\}/$ARCH}"
+        URL="$(printf '%s' "$REL_JSON" | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 \
+               | while IFS= read -r u; do [ "${u##*/}" = "$asset" ] && { echo "$u"; break; }; done)"
+        [ -n "$URL" ] || { log_warn "Kein Asset ${asset} im Release ${NEU} -- Update verschoben"; exit 0; }
+    fi
+    log "Lade ${URL}"
+    if ! run "download" curl -fsSL --max-time 600 "$URL" -o "${TMP_DIR}/paket"; then
+        log_err "Download fehlgeschlagen -- Bestand unveraendert"; exit 1
+    fi
+    if [ "$DRY_RUN" != "1" ]; then
+        [ -s "${TMP_DIR}/paket" ] || { log_err "Heruntergeladene Datei ist leer -- Bestand unveraendert"; exit 1; }
+        case "$FORMAT" in
+            binaer) NEW="${TMP_DIR}/paket" ;;
+            deb)    dpkg-deb -x "${TMP_DIR}/paket" "${TMP_DIR}/root" 2>"${TMP_DIR}/fehler" \
+                        || { log_err "Paket nicht entpackbar: $(ausgabe_kurz "$(cat "${TMP_DIR}/fehler")")"; exit 1; }
+                    NEW="${TMP_DIR}/root/${PFAD_IM_PAKET#/}" ;;
+            tar.gz) mkdir -p "${TMP_DIR}/root" && tar xzf "${TMP_DIR}/paket" -C "${TMP_DIR}/root" 2>"${TMP_DIR}/fehler" \
+                        || { log_err "Archiv nicht entpackbar: $(ausgabe_kurz "$(cat "${TMP_DIR}/fehler")")"; exit 1; }
+                    NEW="${TMP_DIR}/root/${PFAD_IM_PAKET#/}" ;;
+        esac
+    fi
+elif [ "$QUELLE_ART" = skript ]; then
+    NEW="${TMP_DIR}/neu"
+fi
+
+# --- 3. pruefen (vor jedem Eingriff) ---------------------------------------
+if [ "$DRY_RUN" != "1" ] && [ -n "$NEW" ]; then
+    [ -s "$NEW" ] || { log_err "Neue Datei fehlt oder ist leer (${NEW#"$TMP_DIR"/}) -- Bestand unveraendert"; exit 1; }
+    if [ "$QUELLE_ART" = skript ]; then
+        ausgabe="$(bash -n "$NEW" 2>&1)" || { log_err "Neues Skript hat Syntaxfehler: $(ausgabe_kurz "$ausgabe") -- Bestand unveraendert"; exit 1; }
+    else
+        ist_elf "$NEW" || { log_err "Neue Datei ist kein ELF-Binary (${NEW#"$TMP_DIR"/}) -- Bestand unveraendert"; exit 1; }
+        chmod +x "$NEW"
+        if ! ausgabe="$("$NEW" "${VERSION_ARGS[@]}" 2>&1)"; then
+            log_err "Neues Binary laesst sich nicht ausfuehren (rc $?): $(ausgabe_kurz "$ausgabe") -- Bestand unveraendert"; exit 1
+        fi
+        ver="$(printf '%s' "$ausgabe" | zahl)"
+        if [ "$ver" != "$NEU" ]; then
+            log_err "Neues Binary meldet ${ver:-nichts}, erwartet ${NEU} -- Tausch abgelehnt, Bestand unveraendert"; exit 1
+        fi
+    fi
+    if [ "${#PRUEF_ARGS[@]}" -gt 0 ]; then
+        ben="$DIENST_BENUTZER"
+        [ -z "$ben" ] && [ -n "$DIENST" ] && ben="$(systemctl show -p User --value "$DIENST" 2>/dev/null)"
+        ben="${ben:-root}"
+        PRUEF_DIR="$(sudo mktemp -d "${UUO_TMP}/uuo-pruef-${NAME}.XXXXXX")" && [ -n "$PRUEF_DIR" ] \
+            || { log_err "Kein Pruefverzeichnis in ${UUO_TMP} -- Bestand unveraendert"; exit 1; }
+        sudo chmod 0755 "$PRUEF_DIR"
+        sudo install -m 0755 "$NEW" "${PRUEF_DIR}/neu"
+        pa=("${PRUEF_ARGS[@]//\{neu\}/${PRUEF_DIR}/neu}")
+        if [ "$QUELLE_ART" = skript ]; then cmd=(bash "${PRUEF_DIR}/neu" "${pa[@]}"); else cmd=("${PRUEF_DIR}/neu" "${pa[@]}"); fi
+        if ausgabe="$(sudo -u "$ben" "${cmd[@]}" 2>&1)"; then
+            log_ok "Neue Fassung besteht die Pruefung gegen die echte Konfiguration (als ${ben})"
+        else
+            log_err "Neue Fassung LEHNT die bestehende Konfiguration ab (als ${ben}, rc $?): $(ausgabe_kurz "$ausgabe") -- Tausch abgelehnt, Bestand unveraendert"
+            exit 1
+        fi
+    fi
+    if ! zusatz_pruefung "$NEW"; then
+        log_err "zusatz_pruefung lehnt die neue Fassung ab -- Tausch abgelehnt, Bestand unveraendert"; exit 1
+    fi
+fi
+
+# --- 4. sichern ------------------------------------------------------------
+vor_sicherung || { log_err "vor_sicherung gescheitert -- Bestand unveraendert"; exit 1; }
+BAK=""; BAK_TREE=""
+BACKUP_STAMP="${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}"; export BACKUP_STAMP
+if [ "$QUELLE_ART" = eigener-updater ]; then
+    BAK_TREE="$(backup_tree "$NAME" "${SICHERUNG_PFADE[@]}")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
+elif [ -n "$ZIEL" ]; then
+    BAK="$(backup_file "$ZIEL" "$NAME")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
+fi
+
+rueckweg() {  # rueckweg <grund>
+    log_err "$1 -- Rollback"
+    if [ -n "$BAK" ] && restore_file "$BAK" "$ZIEL" "$DIENST"; then
+        log_warn "Alter Stand wiederhergestellt. Update auf ${NEU} NICHT erfolgt"
+    elif [ -n "$BAK_TREE" ] && restore_tree "$BAK_TREE"; then
+        dienst_stop; dienst_start
+        log_warn "Alter Stand aus ${BAK_TREE} wiederhergestellt. Update NICHT erfolgt"
+    else
+        log_err "Rollback misslungen oder nicht moeglich -- ${NAME} braucht Handarbeit. Backup: ${BAK:-${BAK_TREE:-keins}}"
+    fi
+    exit 1
+}
+
+# --- 5. tauschen -----------------------------------------------------------
+vor_tausch || { log_err "vor_tausch gescheitert -- Bestand unveraendert"; exit 1; }
+dienst_stop
+case "$QUELLE_ART" in
+    github-release)
+        if [ "$FORMAT" = deb ]; then
+            run "dpkg -i" sudo env DEBIAN_FRONTEND=noninteractive dpkg -i "${TMP_DIR}/paket" || rueckweg "Paketinstallation fehlgeschlagen"
+        elif [ "$DRY_RUN" != "1" ]; then
+            # Nebendatei + mv (U8): ein laufendes Binary laesst sich nicht ueberschreiben
+            { sudo install -m 0755 "$NEW" "${ZIEL}.uuo-neu" && sudo mv -f "${ZIEL}.uuo-neu" "$ZIEL"; } || rueckweg "Tausch fehlgeschlagen"
+        fi ;;
+    skript)
+        if [ "$DRY_RUN" != "1" ]; then
+            { sudo install -m 0755 "$NEW" "${ZIEL}.uuo-neu" && sudo mv -f "${ZIEL}.uuo-neu" "$ZIEL"; } || rueckweg "Tausch fehlgeschlagen"
+        fi ;;
+    apt)
+        [ -n "$PAKET_HALTEN" ] && run "apt-mark unhold" sudo apt-mark unhold "$PAKET_HALTEN" >/dev/null 2>&1
+        run "apt install --only-upgrade" sudo env DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y "$PAKET" \
+            || rueckweg "apt-Upgrade fehlgeschlagen" ;;
+    eigener-updater)
+        run "Updater" sudo sh -c "$UPDATE_BEFEHL" || rueckweg "Updater meldet Fehler" ;;
+esac
+dienst_start
+
+# --- 6. pruefen nach dem Tausch --------------------------------------------
+[ "$DRY_RUN" = "1" ] && { log_ok "TROCKENLAUF -- Ablauf durchgespielt, nichts getauscht"; exit 0; }
+nach_tausch || rueckweg "nach_tausch meldet Fehler"
+if [ -n "$DIENST" ] && ! service_healthy "$DIENST" 10; then rueckweg "${DIENST} laeuft nach dem Update nicht"; fi
+if [ -n "$HEALTH_URL" ]; then
+    code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$HEALTH_URL" 2>/dev/null)"
+    [ "$code" = 200 ] || rueckweg "${HEALTH_URL} antwortet ${code:-nicht}"
+fi
+NACH="$(fassung_ist)"
+if [ "$QUELLE_ART" != eigener-updater ] && [ "$NACH" != "$NEU" ]; then
+    rueckweg "Installiert ist danach ${NACH:-unbekannt}, erwartet ${NEU}"
+fi
+if [ -z "$NACH" ]; then
+    log_warn "Fassung nach dem Update nicht ermittelbar -- Befund, kein OK (U14.7)"; exit 1
+fi
+log_ok "${NAME} ${CUR:-?} -> ${NACH}$([ -n "$DIENST" ] && echo ", ${DIENST} laeuft")"
+exit 0

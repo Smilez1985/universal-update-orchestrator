@@ -377,6 +377,51 @@ in jedem Modul anders (Doppelimplementierung).
 Für die mitgelieferten Module gilt: `pihole-shrink` bezieht pishrink
 aus dem pishrink-Modul und lädt es nicht selbst.
 
+**Schnittstelle der Modulvorlage** (Stand 10.10.):
+
+- Die Kopie ändert nur ihren Kopf (U3). Den Namen liest das Modul aus
+  dem eigenen Kopf, die Konfiguration aus
+  `${UUO_MODUL_KONF_DIR:-/etc/uuo/module}/<name>.conf` (Shell, wird
+  eingelesen). Fehlt sie, endet das Modul mit rc 1 und nennt den Pfad.
+- Allen Lieferformen gemeinsam: `ZIEL` (Binärdatei bzw. Datei, die
+  getauscht wird), `DIENST` (leer = kein Dienst), `PRUEF_ARGS`
+  (Prüfbefehl des neuen Builds gegen die echte Konfiguration, läuft als
+  Dienstbenutzer auf einer Kopie in `$UUO_TMP`, U14.2), `HEALTH_URL`
+  (optional, muss 200 liefern), `VERSION_ARGS` (Aufruf, der die Fassung
+  ausgibt; gelesen wird die erste Zahl der Form `x.y[.z]`).
+- `github-release`: `GH_REPO`, `ASSET_MUSTER` (Name des Release-Assets
+  mit `{arch}` und `{version}`), `FORMAT` `binaer|deb|tar.gz`,
+  `PFAD_IM_PAKET` (fester Pfad, U14.3), wahlweise `DOWNLOAD_URL` mit
+  `{version}`/`{arch}`, wenn die Software nicht aus dem Release-Asset
+  kommt (caddy). Gate: neuestes Release gegen die laufende Fassung.
+  Der neue Build muss die angeforderte Fassung melden.
+- `apt`: `PAKET`. Gate über `apt-cache policy` (lib_common), Tausch mit
+  `apt-get install --only-upgrade`. Gesichert wird `ZIEL` vor dem Tausch.
+- `skript`: `SKRIPT_URL`. Die Fassung steht in der Datei selbst
+  (`VERSION_MUSTER`, Vorgabe `version="…"`). Prüfung: `bash -n`, danach
+  `PRUEF_ARGS` falls gesetzt.
+- `eigener-updater`: `UPDATE_BEFEHL`, `SICHERUNG_PFADE` (Verzeichnisse,
+  die vor dem Update als Archiv gesichert werden). Gate entfällt, das
+  macht der Updater; verglichen wird die Fassung vorher/nachher.
+- Einhängestellen, in der Konfiguration als Funktion definierbar:
+  `vor_sicherung`, `vor_tausch`, `nach_tausch`, `zusatz_pruefung <neu>`.
+  Ein rc ≠ 0 aus `vor_*` oder `zusatz_pruefung` bricht ab, Bestand
+  unverändert; aus `nach_tausch` löst er den Rollback aus.
+- Architektur: `dpkg --print-architecture`, sonst aus `uname -m`
+  abgeleitet. Nie fest.
+- Exitcodes wie §4: 0 OK oder nichts zu tun, 1 Fehler (Rollback
+  gelaufen oder nicht nötig), 0 mit WARNUNG, wenn die Quelle nicht
+  antwortet (Update verschoben, wie im Bestand).
+
+**Schnittstelle der Sicherungsvorlage:** Ablauf, Kopf mit
+`uuo-rolle: sicherung`, `--reparieren` und die Grenze rc 10 / rc 11
+stehen in der Vorlage. Was gesichert wird und wohin, ist je Gerät
+verschieden und steht als Funktionen in der Konfiguration:
+`ziel_pruefen`, `ziel_reparieren`, `datenstand_schreiben` (rc ≠ 0 →
+rc 10), `vollstand_noetig` und `vollstand_schreiben` (rc ≠ 0 →
+rc 11). Fehlt eine Pflichtfunktion, ist das rc 10 — eine Sicherung,
+die nichts sichert, ist kein Anker.
+
 ---
 
 ## 9. Installer und Uninstaller

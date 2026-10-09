@@ -5,7 +5,7 @@
 **Status: pre-alpha, untagged** (version in `VERSION`). This repository
 contains design, roadmap and changelog plus the orchestrator, library,
 bundled modules and tests. These were imported from a running update routine
-and parameterised, plus the installer. Module templates are still missing (see
+and parameterised, plus the installer and the module templates (status:
 [docs/ROADMAP.md](docs/ROADMAP.md)). The installer has not yet run on real
 hardware. Design documents are in German.
 
@@ -37,11 +37,22 @@ piece of software that ships its own module.
 | pishrink | `modules/25-update_pishrink.sh` | keeps the shrinking tool current |
 | PC part | `pc/` | shrinks the image on a PC (WSL), not on the device |
 | Installer | `install.sh` | installation, takeover of an existing routine, removal |
-| Templates | `templates/` | cron, configuration, login notice, logrotate; module templates to follow |
+| Templates | `templates/` | module and backup templates, cron, configuration, login notice, logrotate |
 
 **uuo does not ship modules for specific software (web server, password
-service, …).** Whoever uses uuo builds their module from the template,
-fills in the variables and ships it with their software. One example is
+service, …).** Whoever uses uuo builds their module from the template and
+ships it with their software:
+
+```sh
+cp templates/modul.sh.template /opt/uuo/modules/50-update_myprog.sh
+#   in the header: uuo-modul: myprog, uuo-projekt: <project>
+cp templates/modul.conf.template /etc/uuo/module/myprog.conf
+#   fill in: QUELLE_ART, ZIEL, DIENST, check command, source
+```
+
+The flow (fetch → check against the real configuration → back up → swap
+→ verify → roll back if needed) lives in the template and is not
+rewritten. One example is
 woa-l with `90-update_briefkasten.sh`.
 
 ## Order numbers
