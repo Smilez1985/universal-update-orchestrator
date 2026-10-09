@@ -91,7 +91,7 @@ zuerst), `--ohne-sicherung`, `--liste`, `--version`, `--freigeben`
 `--quittieren` (Meldung beim Anmelden als gelesen markieren). Läuft uuo schon,
 endet ein zweiter Aufruf mit rc 75.
 
-Tests: `bash tests/alle.sh` (Syntax, Tests, Gegenproben; rc = Zahl roter Stufen).
+Tests: lokal `bash tests/betroffen.sh` (nur was die Änderung berührt; Gegenproben nur für neue oder geänderte Tests). Die ganze Suite `bash tests/alle.sh` läuft in der GitHub-CI.
 
 ## Dokumente
 

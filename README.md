@@ -89,7 +89,7 @@ pause after a failed backup, rc 10), `--quittieren` (marks the login
 notice as read). If uuo is already running, a
 second call exits with rc 75.
 
-Tests: `bash tests/alle.sh` (syntax, tests, counter-checks; rc = number of failed stages).
+Tests: locally `bash tests/betroffen.sh` (only what the change touches; counter-checks only for new or changed tests). The full suite `bash tests/alle.sh` runs in GitHub CI.
 
 ## Documents
 

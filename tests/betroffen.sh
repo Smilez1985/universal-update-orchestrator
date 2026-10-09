@@ -1,0 +1,45 @@
+#!/bin/bash
+# betroffen.sh -- lokaler Lauf: nur was die Aenderung beruehrt.
+# Die ganze Suite (tests/alle.sh) laeuft in der GitHub-CI auf entwicklung.
+#
+# Regel (wie woa-l): lokal die betroffene Testdatei; ihre Gegenprobe nur,
+# wenn Test oder Gegenprobe selbst neu bzw. geaendert sind. Ganze Suite
+# lokal nur bei Arbeit an der CI oder unerklaerlich roter GitHub-CI.
+#
+# Aenderung = git diff gegen HEAD plus neue, nicht ignorierte Dateien.
+# rc = Zahl der gescheiterten Stufen.
+
+HIER="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd -- "$HIER/.." || exit 2
+export GIT_CONFIG_NOSYSTEM=1
+
+geaendert="$( { git diff --name-only HEAD && git ls-files --others --exclude-standard; } 2>/dev/null | sort -u)"
+[ -n "$geaendert" ] || { echo "keine Aenderung gegen HEAD -- nichts zu pruefen"; exit 0; }
+hat() { printf '%s\n' "$geaendert" | grep -qE "$1"; }
+
+rot=0; lief=0
+stufe() {
+    local n="$1"; shift; lief=$((lief + 1))
+    if out="$("$@" 2>&1)"; then
+        echo "ok    $n: $(printf '%s\n' "$out" | tail -n1)"
+    else
+        echo "ROT   $n"; printf '%s\n' "$out" | grep -E '^(ROT|UNBELEGT|SYNTAX)' | head -20
+        rot=$((rot + 1))
+    fi
+}
+syntax() { local f r=0; for f in uuo install.sh modules/*.sh pc/*.sh tests/*.sh templates/*.sh; do bash -n "$f" || { echo "SYNTAX $f"; r=1; }; done; echo "bash -n"; return $r; }
+
+stufe Syntax syntax
+if hat '^(uuo|modules/lib_common\.sh|templates/uuo-meldung\.sh|tests/test_uuo\.sh|tests/gegenprobe_uuo\.sh)$'; then
+    stufe uuo bash tests/test_uuo.sh
+    hat '^tests/(test_uuo|gegenprobe_uuo)\.sh$' && stufe Gegenprobe-uuo bash tests/gegenprobe_uuo.sh
+fi
+if hat '^(modules/10-update_fullbackup\.sh|modules/lib_common\.sh|tests/test_fullbackup_rc\.sh)$'; then
+    stufe fullbackup bash tests/test_fullbackup_rc.sh
+fi
+if hat '^(install\.sh|uuo|VERSION|modules/|templates/|tests/test_install\.sh|tests/gegenprobe_install\.sh)'; then
+    stufe install bash tests/test_install.sh
+    hat '^tests/(test_install|gegenprobe_install)\.sh$' && stufe Gegenprobe-install bash tests/gegenprobe_install.sh
+fi
+echo "--- $lief Stufe(n), $rot rot (ganze Suite: GitHub-CI)"
+exit "$rot"

@@ -509,6 +509,19 @@ wird nicht erkannt.
 
 ---
 
+## 9a. Tests lokal und in der CI
+
+Lokal läuft `tests/betroffen.sh`: die Testdateien, die die Änderung
+berührt, und deren Gegenprobe nur, wenn Test oder Gegenprobe selbst neu
+oder geändert sind. Die ganze Suite (`tests/alle.sh`, alle Gegenproben)
+läuft in der GitHub-CI auf `entwicklung`. Grund, gemessen 10.10.: Eine
+Gegenprobe startet je Mutation die ganze Testdatei neu; lokal kostete die
+Suite rund 12 Minuten, davon fast alles Gegenproben. Ganze Suite lokal
+nur bei Arbeit an der CI oder einer unerklärlich roten GitHub-CI (Regel
+wie woa-l).
+
+---
+
 ## 10. Variablen
 
 Konfiguration in `/etc/uuo/uuo.conf`, nach dem Muster des Bestands
