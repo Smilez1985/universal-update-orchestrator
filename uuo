@@ -238,10 +238,14 @@ grund=$1"
         log "TROCKEN wuerde pausieren: $1"
         return 0
     fi
+    # Sidecar neben dem Ziel, dann atomar umbenennen (GLOBAL: Systemdateien).
     { mkdir -p "$d" 2>/dev/null || sudo mkdir -p "$d"; } \
-      && { printf '%s\n' "$inhalt" >"$PAUSE_MARKE" 2>/dev/null \
-           || printf '%s\n' "$inhalt" | sudo tee "$PAUSE_MARKE" >/dev/null; }
-    if [ -s "$PAUSE_MARKE" ]; then
+      && { { printf '%s\n' "$inhalt" >"${PAUSE_MARKE}.neu" 2>/dev/null \
+             && mv -f "${PAUSE_MARKE}.neu" "$PAUSE_MARKE" 2>/dev/null; } \
+           || { printf '%s\n' "$inhalt" | sudo tee "${PAUSE_MARKE}.neu" >/dev/null \
+             && sudo mv -f "${PAUSE_MARKE}.neu" "$PAUSE_MARKE"; }; }
+    # Ergebnis pruefen, nicht den Exitcode: steht der Grund wirklich drin?
+    if grep -q "^grund=" "$PAUSE_MARKE" 2>/dev/null; then
         log_err "PAUSIERT: ${1} -- Marke ${PAUSE_MARKE}"
     else
         log_err "PAUSIERT: ${1} -- Marke NICHT schreibbar (${PAUSE_MARKE}), naechster Lauf weiss nichts davon"
