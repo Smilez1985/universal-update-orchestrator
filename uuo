@@ -1,0 +1,72 @@
+#!/bin/bash
+# update_orchestrator.sh -- Ablaufsteuerung der Updateroutine (Pi Zero 2 W)
+# Installiert unter ${UUO_HOME}/uuo (siehe install.sh)
+#
+# Ruft die Module der Reihe nach auf und laeuft WEITER, wenn eines scheitert.
+# Exit-Code = Anzahl der gescheiterten Module (0 = alles sauber).
+#
+# Aufruf:
+#   bash update_orchestrator.sh              scharf
+#   DRY_RUN=1 bash update_orchestrator.sh    Trockenlauf, aendert nichts
+#   MODULES="system caddy" bash ...          nur bestimmte Module
+#
+# Hintergrund und Begruendungen: BEFUNDE-Updateroutine.md
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+MODULE_DIR="${MODULE_DIR:-${SCRIPT_DIR}/modules}"
+export LOG_FILE="${LOG_FILE:-/mnt/dietpi_userdata/logs/dietpi_safe_sync.log}"
+export BACKUP_DIR="${BACKUP_DIR:-/var/backups/manual_bins}"
+export DRY_RUN="${DRY_RUN:-0}"
+
+LOG_TAG="ORCHESTRATOR"
+# shellcheck source=modules/lib_common.sh
+source "${MODULE_DIR}/lib_common.sh"
+
+# Reihenfolge: fullbackup ganz vorn -- es ist der Rollback-Ankerpunkt fuer
+# alles, was danach kommt, und muss den Stand VOR dem ersten Update haben.
+# Danach system (aktuelle Paketliste fuer die Gates), dann die Module mit
+# eigenem Binary-Tausch, die jeweils zusaetzlich sichern, was sie anfassen.
+MODULES="${MODULES:-fullbackup system pihole vaultwarden caddy headscale briefkasten}"
+
+log "=== Updateroutine gestartet ==="
+[ "$DRY_RUN" = "1" ] && log "TROCKENLAUF -- es wird nichts veraendert"
+log "Module: ${MODULES}"
+
+failed=0
+declare -a results=()
+
+for mod in $MODULES; do
+    script="${MODULE_DIR}/update_${mod}.sh"
+    if [ ! -f "$script" ]; then
+        log_warn "Modul ${mod}: Datei fehlt (${script}) -- uebersprungen"
+        results+=("${mod}: FEHLT")
+        failed=$((failed + 1))
+        continue
+    fi
+
+    log "--- Modul ${mod} ---"
+    if bash "$script"; then
+        log_ok "Modul ${mod} abgeschlossen"
+        results+=("${mod}: OK")
+    else
+        rc=$?
+        log_err "Modul ${mod} meldet Fehler (rc=${rc}) -- Kette laeuft weiter"
+        results+=("${mod}: FEHLER rc=${rc}")
+        failed=$((failed + 1))
+    fi
+done
+
+log "=== Zusammenfassung ==="
+for r in "${results[@]}"; do
+    log "    ${r}"
+done
+
+if [ "$failed" -eq 0 ]; then
+    log_ok "Updateroutine vollstaendig durchgelaufen"
+else
+    log_err "Updateroutine beendet -- ${failed} Modul(e) mit Fehler, siehe oben"
+fi
+
+exit "$failed"

@@ -1,0 +1,78 @@
+# uuo — universal update orchestrator
+
+*English version: [README.md](README.md)*
+
+**Status: Pre-Alpha, ohne Tag** (Fassung in `VERSION`). Das Repo enthält
+Design, Roadmap und Changelog sowie Orchestrator, Bibliothek und die
+mitgelieferten Module. Diese sind aus einer laufenden Update-Routine
+übernommen und variablisiert. Installer, Vorlagen und Tests fehlen noch
+(siehe [docs/ROADMAP.md](docs/ROADMAP.md)).
+
+---
+
+## Was das ist
+
+Eine wöchentliche Update- und Sicherungsroutine für Einplatinenrechner
+(DietPi/Debian). Sie sichert zuerst, aktualisiert dann das System und
+danach jede Software, die ein eigenes Modul mitbringt.
+
+- **Ein Modul ist eine Datei.** uuo liest `modules/` und führt jede
+  Datei `NN-<name>.sh` in der Reihenfolge der Zahl aus. Es gibt keine
+  Liste, die jemand pflegen muss.
+- **Erst sichern.** Scheitert die Sicherung, wartet uuo, versucht eine
+  Reparatur (z. B. das Ziel neu einzuhängen) und sichert erneut. Gelingt
+  es dann nicht, pausiert uuo alle Updates bis zur Freigabe und meldet
+  das laut.
+- **Ein gescheitertes Modul hält die Kette nicht an.** Die Ausnahme ist
+  die Sicherung. Der Exitcode ist die Zahl der gescheiterten Module.
+- **Jeder Lauf wird vollständig protokolliert**, auch bei Erfolg.
+
+## Was uuo mitbringt und was nicht
+
+| Teil | Wo | Inhalt |
+|---|---|---|
+| Orchestrator | `uuo` | Ablaufsteuerung |
+| Bibliothek | `modules/lib_common.sh` | Protokoll, Sicherung, Rollback, Dienstprüfung, apt-Gates |
+| Sicherung | `modules/10-update_fullbackup.sh` | Datenstand je Lauf, Vollabbild bei Systemänderung |
+| System | `modules/20-update_system.sh` | apt + dietpi-update |
+| pishrink | `modules/25-update_pishrink.sh` | hält das Verkleinerungswerkzeug aktuell |
+| PC-Teil | `pc/` | verkleinert das Abbild auf einem PC (WSL), nicht auf dem Gerät |
+| Vorlagen | `templates/` | Cron-Eintrag; Modulvorlagen folgen |
+
+**Module für eine bestimmte Software (Webserver, Passwortdienst, …)
+liefert uuo nicht mit.** Wer uuo nutzt, baut sein Modul aus der Vorlage,
+füllt die Variablen aus und liefert es mit seiner Software aus. Ein
+Beispiel ist woa-l mit `90-update_briefkasten.sh`.
+
+## Ordnungszahlen
+
+| Zahl | Zweck |
+|---|---|
+| `10` | Sicherung, läuft immer zuerst |
+| `20–29` | Betriebssystem und Werkzeuge der Sicherung |
+| `30–79` | Dienste mit eigenem Binärtausch |
+| `90–98` | Module fremder Projekte |
+| `99` | reserviert für uuo |
+
+## Voraussetzungen
+
+bash, sudo, cron, apt. Getestet bisher nur auf dem Gerät, von dem der
+Bestand stammt (DietPi, arm64).
+
+## Aufruf
+
+```sh
+DRY_RUN=1 bash uuo                 # Trockenlauf, ändert nichts
+DRY_RUN=1 MODULES="system" bash uuo
+bash uuo                           # scharf
+```
+
+Heute ruft der Orchestrator noch `update_<name>.sh` über eine feste
+Liste auf. Die Erkennung über `NN-<name>.sh` ist der nächste Schritt
+(ROADMAP 2).
+
+## Dokumente
+
+- [docs/DESIGN.md](docs/DESIGN.md): Entscheidungen und Regeln
+- [docs/ROADMAP.md](docs/ROADMAP.md): was noch fehlt
+- [CHANGELOG.md](CHANGELOG.md): was sich geändert hat

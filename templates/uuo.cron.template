@@ -1,0 +1,8 @@
+# Updateroutine PiHole -- woechentlich, Freitag 21:00 Uhr.
+#
+# flock verhindert, dass sich zwei Laeufe ueberlappen, falls einer haengt.
+# Das Protokoll liegt auf der Platte, nicht unter /var/log: dort ist ein
+# tmpfs, das stuendlich geleert wird.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+0 21 * * 5 dietpi /usr/bin/flock -n /tmp/updateroutine.lock /bin/bash ${UUO_HOME}/uuo >> /mnt/dietpi_userdata/logs/dietpi_safe_sync.log 2>&1

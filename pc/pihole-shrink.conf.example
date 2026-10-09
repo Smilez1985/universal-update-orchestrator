@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# Konfiguration fuer pihole-shrink.sh -- liegt IN der WSL-Distribution.
+#
+# Einrichtung, einmalig, in der WSL-Shell als root:
+#
+#   cp pihole-shrink.conf.example /etc/pihole-shrink.conf
+#   chmod 0644 /etc/pihole-shrink.conf
+#   nano /etc/pihole-shrink.conf          # Adresse und Freigabe eintragen
+#
+#   printf 'username=%s\npassword=%s\n' BENUTZER PASSWORT > /etc/pihole-shrink.cred
+#   chmod 0600 /etc/pihole-shrink.cred
+#   chown root:root /etc/pihole-shrink.cred
+#
+# Die Zugangsdaten stehen bewusst in einer eigenen Datei mit 0600 -- diese
+# Datei hier enthaelt kein Geheimnis und darf lesbar sein.
+# Sinnvoll ist ein eigener Backup-Benutzer auf dem NAS mit Schreibrecht nur
+# auf die Zielfreigabe, nicht das Hauptkonto.
+# ---------------------------------------------------------------------------
+
+# --- Ziel ------------------------------------------------------------------
+NAS_HOST="192.0.2.10"              # IP oder Name des NAS
+NAS_SHARE="<freigabe>"             # Freigabename, ohne Schraegstriche
+NAS_VERS="3.0"
+NAS_MNT="/mnt/nas_backup"
+NAS_CRED="/etc/pihole-shrink.cred"
+
+# "hard": bei Zeitueberschreitung wartet der CIFS-Client, statt aufzugeben.
+# Die Vorgabe "soft" liefert stattdessen einen I/O-Fehler -- was beim Umgang
+# mit mehreren Gigabyte grosse Dateien regelmaessig danebengeht.
+NAS_OPTS="hard,noatime,rsize=1048576,wsize=1048576"
+
+# --- Ablage auf dem NAS ----------------------------------------------------
+BACKUP_ROOT="${NAS_MNT}/<sicherungsordner>"
+FULL_DIR="${BACKUP_ROOT}/full"         # hier legt der Pi die Vollimages ab
+TINY_DIR="${BACKUP_ROOT}/tiny"         # hierhin kommt das Ergebnis
+PISHRINK_DIR="${BACKUP_ROOT}/pishrink" # pishrink selbst, wird hier gepflegt
+PISHRINK="${PISHRINK_DIR}/pishrink.sh"
+
+TINY_KEEP="3"                          # wie viele geschrumpfte Staende bleiben
+
+# --- Lokal in der WSL-Distribution -----------------------------------------
+# Hier wird gearbeitet. Nicht auf dem NAS: losetup und e2fsck brauchen echte
+# Blockzugriffe, und ueber SMB scheitert genau das.
+WORK_DIR="/var/tmp/pihole-shrink"
+LOG="/var/log/pihole-shrink.log"
+LOCK="/var/lock/pihole-shrink.lock"

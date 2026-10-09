@@ -1,0 +1,63 @@
+# ---------------------------------------------------------------------------
+# Konfiguration fuer das Modul update_fullbackup.sh
+#
+#   cp fullbackup.conf.example /etc/backup/fullbackup.conf
+#   chown root:<benutzer-der-routine> /etc/backup/fullbackup.conf
+#   chmod 0640 /etc/backup/fullbackup.conf
+#
+# 0640, nicht 0600: die Updateroutine laeuft nicht als root, sondern als der
+# Benutzer im Cron-Eintrag, und muss diese Datei lesen koennen. Ein Geheimnis
+# steht hier keines drin -- nur Adresse und Pfade. Das Passwort liegt
+# getrennt in der Zugangsdatei, auf die NAS_CRED zeigt, und die bleibt
+# 0600 root:root.
+#
+# Diese Datei gehoert NICHT ins Repository -- sie enthaelt die Adresse des
+# eigenen Netzes.
+# ---------------------------------------------------------------------------
+
+# --- Ziel ------------------------------------------------------------------
+NAS_HOST="192.0.2.10"              # IP oder Name des NAS
+NAS_SHARE="<freigabe>"             # Freigabename, ohne Schraegstriche
+NAS_VERS="3.0"                     # SMB-Protokollversion
+NAS_MNT="/mnt/nas_backup"          # Einhaengepunkt, nur waehrend des Laufs belegt
+
+# --- Zugangsdaten ----------------------------------------------------------
+# Eigene Datei, Modus 0600, root:root, mit genau zwei Zeilen:
+#     username=<benutzer>
+#     password=<passwort>
+# Ein eigener Backup-Benutzer mit Schreibrecht nur auf die Zielfreigabe ist
+# einem Konto mit Vollzugriff vorzuziehen -- ein Skriptfehler richtet damit
+# weniger an.
+NAS_CRED="/etc/backup/nas.cred"
+
+# --- Ablage auf dem NAS ----------------------------------------------------
+BACKUP_ROOT="${NAS_MNT}/<sicherungsordner>"
+DATA_DIR="${BACKUP_ROOT}/Data"     # woechentlicher Datenstand (.tgz)
+FULL_DIR="${BACKUP_ROOT}/full"     # ungeschrumpftes Vollimage
+
+DATA_KEEP="3"                      # wie viele Datenstaende bleiben
+FULL_KEEP="1"                      # das Vollimage wird ueberschrieben; nach
+                                   # dem Schrumpfen ist es nur noch Rueckfall,
+                                   # falls die geschrumpfte Datei defekt ist
+
+# --- Lokales Arbeitsverzeichnis --------------------------------------------
+# Hier entsteht das Image und bleibt zwischen den Laeufen liegen: der naechste
+# Lauf uebertraegt dann nur noch Aenderungen statt alles neu zu schreiben.
+#
+# Es liegt bewusst NICHT auf dem NAS. Gemessen: mkfs.ext4 auf einem 10-GB-Loop
+# ueber CIFS bricht nach Minuten ab, waehrend dieselbe Operation bei 2 GB
+# durchlaeuft -- ein Dateisystem anzulegen heisst, verstreut ueber die ganze
+# Datei zu schreiben, und dafuer ist SMB nicht gebaut.
+WORK_DIR="/var/backups/fullbackup"
+STAND_DATEI="${WORK_DIR}/.systemstand"   # Fingerabdruck des letzten Vollimages
+
+IMG_NAME="pihole.img"
+IMG_SIZE_GB="10"                   # muss groesser sein als der belegte Platz
+                                   # der Quelle (df -h /)
+
+# FORCE_FULL=1 erzwingt ein Vollimage, auch wenn sich nichts geaendert hat.
+# Als Umgebungsvariable beim Aufruf, nicht hier setzen.
+
+# --- Quelle ----------------------------------------------------------------
+SRC_DISK="/dev/mmcblk0"            # Quelldatentraeger (lsblk)
+SRC_BOOT="/boot/firmware"          # Boot-Partition im laufenden System

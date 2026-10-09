@@ -1,0 +1,475 @@
+# universal-update-orchestrator (uuo) — Design
+
+Stand: 09.10.2026, Blaupause vor dem ersten Code. Grundlage ist die
+Faktenaufnahme vom selben Tag (Bestand auf dem pihole, Fix-Paket
+20261003, Läufe 12.09.–09.10.) und die Entscheidungen des Projektinhabers.
+Was hier **Vorschlag** heißt, ist nicht entschieden.
+
+Wer etwas ändert, das hier beschrieben ist, ändert **zuerst dieses
+Dokument**.
+
+---
+
+## 1. Was uuo ist
+
+uuo führt auf einem Linux-Rechner der Reihe nach **Module** aus. Jedes
+Modul aktualisiert eine Software (System, Pi-hole, Vaultwarden, …)
+oder sichert das System. uuo selbst weiß nichts über diese Software.
+Es findet die Module, sorgt für die Reihenfolge, für Sicherung vor
+Tausch, für Sperre, Protokoll und Meldung.
+
+Herkunft: die Updateroutine, die seit 12.09.2026 auf dem pihole
+läuft (`update_orchestrator.sh` + `modules/` + `lib_common.sh`). uuo
+erfindet nichts neu. Es macht aus dieser Routine ein eigenes Repo,
+ersetzt feste Werte durch Variablen und ersetzt die feste Modulliste
+durch Erkennung.
+
+**Nicht Aufgabe von uuo:** Pakete eines bestimmten Projekts kennen.
+Ein Projekt (z. B. woa-l) liefert sein Modul selbst und legt es ab.
+
+---
+
+## 2. Tragende Entscheidungen
+
+| Nr | Entscheidung | Quelle |
+|---|---|---|
+| E1 | Eigenes Repo, Name `universal-update-orchestrator` | Entscheidung 02.10., 04.10., 09.10. |
+| E2 | Eigener Installer **und** Uninstaller | Entscheidung 03.10. (Installer), 09.10. (Uninstaller) |
+| E3 | Ein Projekt legt nur sein Modul in den Modulordner, uuo erkennt es | Entscheidung 09.10.; woa-l A10b/A16a |
+| E4 | Reihenfolge = vorangestellte Zahl im Dateinamen (`10-…`, `20-…`) | Entscheidung 09.10. |
+| E5 | Bestandsmodule behalten ihren Namen und bekommen die Zahl vorangestellt | Entscheidung 09.10. |
+| E6 | Scheitert die Sicherung: warten, reparieren, erneut versuchen; erst dann Updates pausieren und laut melden | Entscheidung 09.10. |
+| E7 | Protokolliert wird **immer alles**. Meldung über woa-l, wenn vorhanden; sonst in der Shell beim nächsten Anmelden | Entscheidung 09.10. |
+| E8 | Der Installer eines Projekts ruft den uuo-Installer auf und füllt dessen Variablen | Entscheidung 03.10. |
+| E9 | uuo bringt nur die **nötigen** Module mit (Systemupdate, Sicherung, pishrink). Module für eine bestimmte Software (caddy, vaultwarden, …) stehen im Repo **nur als Vorlage**; wer uuo nutzt, baut sein Modul daraus, indem er die Variablen ausfüllt, und liefert es mit seiner Software aus | Entscheidung 03.10., präzisiert 09.10. |
+| E10 | Was heute auf dem pihole läuft, ist die Quelle: Orchestrator, Bibliothek und die nötigen Module werden variablisiert übernommen, die Softwaremodule werden zu Vorlagen | Entscheidung 09.10. |
+
+**Verworfen:** `module.d/` mit einer Reihenfolge-Datei, die Installer
+bearbeiten, und „Modul hinzufügen/entfernen mit Besitzer-Manifest“
+(Entwurf vom 03.10.). Das war nie freigegeben und widerspricht E3/E4:
+Eine gemeinsam beschriebene Liste ist genau die Stelle, an der sich
+zwei Installer gegenseitig die Einträge überschreiben.
+
+---
+
+## 3. Modulerkennung (E3, E4, E5)
+
+### Regel U1 — Ein Modul ist eine Datei, kein Eintrag
+
+uuo liest beim Start das Modulverzeichnis `$UUO_HOME/modules/`. Modul
+ist jede **reguläre, ausführbare** Datei, deren Name dem Muster folgt:
+
+```
+NN-<name>.sh        NN = zwei Ziffern, <name> = [a-z0-9_-]+
+```
+
+Sortiert wird mit `LC_ALL=C sort` über den ganzen Dateinamen. Was dem
+Muster nicht folgt (`lib_common.sh`, `*.conf.example`, `*.vor-*`,
+`*.vorlage-fuer-pc`, Sicherungen), ist kein Modul und wird ignoriert —
+aber **im Protokoll aufgezählt** („nicht als Modul erkannt: …“), damit
+ein falsch benanntes Modul nicht still fehlt.
+
+Grund, gemessen: Im Bestand stand die Liste fest im Code
+(`update_orchestrator.sh:31`), fünfmal von Hand geändert (Sicherungen
+22.09.–30.09.). Jede neue Software hieß: fremde Zeile bearbeiten.
+
+### Regel U2 — Bereiche der Ordnungszahl
+
+| Bereich | Zweck | Bestand |
+|---|---|---|
+| `10` | Sicherung (Rollback-Anker), muss zuerst | `10-update_fullbackup.sh` |
+| `20` | Betriebssystem | `20-update_system.sh` |
+| `30–79` | Dienste mit eigenem Binärtausch | `30-update_pihole.sh`, `40-update_vaultwarden.sh`, `50-update_caddy.sh`, `60-update_headscale.sh` |
+| `80–89` | frei | — |
+| `90–98` | Module fremder Projekte | `90-update_briefkasten.sh` (woa-l) |
+| `99` | reserviert für uuo (Zustand melden, siehe U9) | — |
+
+Gleiche Zahl bei zwei Modulen ist erlaubt; dann entscheidet der Name.
+Die Zuordnung der Bestandsmodule ist die heutige Reihenfolge
+(`fullbackup system pihole vaultwarden caddy headscale briefkasten`).
+
+### Regel U3 — Der Modulkopf sagt, wer es ist
+
+Jedes Modul trägt in den ersten 20 Zeilen:
+
+```
+# uuo-modul:   <name>
+# uuo-fassung: <x.y.z>
+# uuo-projekt: <projekt, das es liefert>     (z. B. uuo, woa-l)
+# uuo-rolle:   sicherung                     (nur beim Sicherungsmodul)
+```
+
+Fassung: Ein Installer ersetzt **nur ein Modul seines Projekts** und
+nur, wenn die vorgefundene Fassung älter ist (woa-l A10c). Vergleich
+mit `sort -V`. Fehlt der Kopf, behandelt uuo das Modul wie bisher
+(läuft), meldet aber „ohne Kopf“ im Protokoll. Gemessen: 0 von 7
+Bestandsmodulen tragen heute eine Fassung.
+
+`uuo-projekt` ist kein Besitzer-Manifest an zentraler Stelle, sondern
+steht in der Datei selbst. Der Uninstaller eines Projekts entfernt
+damit nur, was in seinem Kopf seinen Namen trägt.
+
+### Regel U4 — Auswahl einzelner Module umgeht nie die Sicherung
+
+Heute entfällt mit `MODULES="system caddy"` auch die Sicherung —
+wortlos (woa-l ROADMAP). In uuo:
+
+- `uuo --nur caddy,system` wählt Module über `uuo-modul`; der
+  nummerierte Dateiname (`50-update_caddy`) gilt ebenso (woa-l A16b:
+  beide Schreibweisen).
+- Das Modul mit `uuo-rolle: sicherung` läuft **trotzdem** zuerst.
+- Abschalten nur ausdrücklich: `--ohne-sicherung`. Das steht als
+  WARNUNG im Protokoll und in der Meldung.
+- `MODULES=` aus dem Bestand bleibt als Umgebungsvariable lesbar und
+  bedeutet dasselbe wie `--nur`, damit vorhandene Aufrufe nicht brechen.
+
+---
+
+## 4. Schnittstelle Modul ↔ uuo
+
+Übernommen aus dem Bestand, weil sie trägt:
+
+| Aspekt | Regel |
+|---|---|
+| Aufruf | eigener Prozess `bash <modul>`, ohne Argumente im Normallauf |
+| Übergabe | Umgebung: `UUO_LOG_FILE`, `UUO_BACKUP_DIR`, `UUO_DRY_RUN`, `UUO_TMP`; dazu die alten Namen `LOG_FILE`, `BACKUP_DIR`, `DRY_RUN`, damit Bestandsmodule unverändert laufen |
+| Bibliothek | `lib_common.sh` liegt im Modulverzeichnis; jedes Modul bindet sie relativ zu sich selbst ein (wie heute) |
+| Ergebnis | Exitcode, siehe unten |
+| Shell | bash, Voraussetzung (Bestand nutzt durchgehend Arrays, `<<<`, `>(…)`; E10) |
+
+Exitcodes:
+
+| rc | Bedeutung |
+|---|---|
+| 0 | OK oder nichts zu tun |
+| 1–9 | Fehler; Rollback gelaufen oder nicht nötig. Kette läuft weiter |
+| 10 | nur Sicherungsmodul: **kein Rollback-Anker** — Sicherung ganz gescheitert (U5) |
+| 11 | nur Sicherungsmodul: Teilsicherung steht (z. B. Datenstand ja, Vollimage nein). Kette läuft weiter, WARNUNG |
+
+Optional: Ein Modul versteht `--reparieren` (U5) und `--zustand` (U9).
+Versteht es sie nicht, endet es mit rc ≠ 0 bzw. ohne Ausgabe — uuo
+wertet das als „kann ich nicht“, nicht als Fehler.
+
+Gemessen: fullbackup kennt heute nur 0/1 und unterscheidet „ganz
+gescheitert“ nicht von „Teilsicherung“. Das Bestandsmodul muss dafür
+angepasst werden (ROADMAP).
+
+---
+
+## 5. Sicherung als Sperre (E6)
+
+### Regel U5 — Erst reparieren, dann pausieren, dann laut
+
+Ablauf, wenn das Sicherungsmodul rc 10 liefert:
+
+1. **Warten** `UUO_SICHERUNG_WARTEN_S` (Vorgabe 300 s). Ein NAS, das
+   gerade aufwacht, ist der häufigste Fall.
+2. **Reparieren:** Sicherungsmodul mit `--reparieren` aufrufen. Das
+   Modul prüft sein Ziel und stellt es wieder her, soweit es kann
+   (fullbackup: Port 445 erreichbar? Freigabe neu einhängen,
+   Zugangsdatei lesbar?). Was es tat, protokolliert es.
+3. **Erneut sichern.** Schritte 1–3 bis `UUO_SICHERUNG_VERSUCHE`
+   (Vorgabe 3).
+4. Bleibt es bei rc 10: **Updates pausieren.** Kein weiteres Modul
+   läuft. uuo schreibt `$UUO_STATE/pausiert` (Zeit, Grund, letzte
+   Meldung des Moduls) und meldet laut (U7). Exitcode des Laufs: 10.
+
+Das ist eine bewusste Abweichung von woa-l A16b („Fehlerverhalten
+bleibt“): Für jedes andere Modul gilt weiter, dass die Kette
+weiterläuft. Nur das Sicherungsmodul hält sie an (E6).
+
+Der pausierte Zustand gilt **bis zur Freigabe**: Solange
+`$UUO_STATE/pausiert` besteht, startet kein geplanter Lauf ein
+Update-Modul; er protokolliert nur „pausiert seit …“ und meldet erneut.
+Freigegeben wird mit `uuo --freigeben` (entfernt die Marke, vermerkt es
+im Protokoll). Grund: Entscheidung 09.10. „als letzter Schutz komplett
+pausiert“. Ein Lauf, der es eine Woche später blind noch einmal
+versucht, wäre kein letzter Schutz.
+
+Grund, gemessen: Am 22.09. 20:17 scheiterte fullbackup ganz („Ohne
+NAS kein Backup“); wären weitere Module ausgewählt gewesen, hätten sie
+ohne Anker getauscht. Am 02.10. lief die Kette nach gescheiterter
+Sicherung weiter und tauschte system, pihole, vaultwarden.
+
+Das Fix-Paket 20261003 hat innerhalb von fullbackup schon
+Wiederholungen für die Übertragung (`UEB_VERSUCHE`, `UEB_WARTEN_S`).
+U5 ersetzt sie nicht; U5 ist die Stufe darüber.
+
+---
+
+## 6. Protokoll und Meldung (E7)
+
+### Regel U6 — Jeder Lauf schreibt alles, auch Erfolg
+
+Ein Lauf schreibt in `$UUO_LOG_FILE` (Vorgabe im Bestand:
+`/mnt/dietpi_userdata/logs/dietpi_safe_sync.log`, **nicht** in einem
+tmpfs — `/var/log` wird von DietPi-RAMlog stündlich geleert):
+
+- Kopf: Zeitstempel mit Zeitzone, uuo-Fassung, Rechner, Distribution,
+  Benutzer, Aufrufart (cron/Hand), gewählte Optionen
+- erkannte Module mit Fassung und Projekt; nicht erkannte Dateien
+- je Modul: Start, Ende, **Laufzeit**, rc, Rollback ja/nein
+- Bilanz: Tabelle wie heute (`name: OK|FEHLER rc=N`), dazu Laufzeit
+  gesamt und ob pausiert
+
+Format der Zeile bleibt wie im Bestand
+(`YYYY-MM-DD HH:MM:SS - [TAG] [OK|WARNUNG|FEHLER] text`), damit alte
+und neue Läufe in einer Datei lesbar bleiben. Zeitzone steht einmal im
+Kopf (gemessen: native Logs schreiben UTC, Dateizeiten Ortszeit — wer
+nach Zeit auswertet, muss sie kennen).
+
+Logrotation bringt uuo mit (logrotate-Regel, Vorgabe: monatlich,
+12 behalten). Heute gibt es keine.
+
+### Regel U7 — Meldung: über woa-l, sonst beim nächsten Anmelden
+
+Gemeldet wird bei: Lauf mit Fehler, pausiert (U5), **gleicher Fehler
+desselben Moduls im zweiten Lauf in Folge** (headscale scheiterte am
+25.09. und 02.10. mit derselben Meldung, niemand merkte es).
+
+Meldewege sind — wie Module — **Dateien in einem Verzeichnis**:
+`$UUO_HOME/melder/NN-<name>.sh`. uuo ruft jeden Melder mit Betreff und
+Textdatei auf. Ein Projekt, das melden kann, legt seinen Melder ab:
+woa-l legt `50-woa-l.sh` (Post über den Briefkasten). Damit kennt uuo
+woa-l nicht, und woa-l bearbeitet keine Liste.
+
+**Immer vorhanden, unabhängig von Meldern:** Die Meldung wird nach
+`$UUO_STATE/meldung` geschrieben, und `/etc/profile.d/uuo-meldung.sh`
+zeigt sie bei jeder Anmeldung in der Shell, bis sie quittiert ist
+(`uuo quittieren`). So erscheint sie auch nach einem Neustart beim
+ersten Anmelden in der DietPi-Shell.
+
+Scheitert ein Melder, steht das im Protokoll, und die Shell-Meldung
+bleibt. Eine Meldung, die nirgends ankam, gilt nicht als gemeldet.
+
+*Ungeprüft:* ob DietPi einen eigenen Banner-Haken hat, der sich
+besser eignet als `profile.d`.
+
+---
+
+## 7. Ablauf eines Laufs
+
+1. Sperre: `flock -n $UUO_LOCK` **im Skript selbst**. Heute sperrt nur
+   der Cron-Eintrag; ein Handlauf umgeht sie.
+2. Protokollkopf (U6).
+3. Module erkennen (U1), Auswahl anwenden (U4).
+4. Sicherungsmodul, ggf. U5.
+5. Übrige Module der Reihe nach. Ein Fehler hält die Kette nicht an
+   (Bestand, bewährt).
+6. Zustand (U9).
+7. Bilanz, Meldung (U7). Exitcode = Zahl der Module mit Fehler, oder
+   10 bei Pause.
+
+---
+
+## 8. Betrieb und Sicherheit
+
+### Regel U8 — Kein Tausch eines laufenden Skripts an Ort und Stelle
+
+Installer und Module ersetzen Dateien über eine Nebendatei im selben
+Verzeichnis und `mv` (atomar). Grund, gemessen zweifach: eine laufende
+bash liest ihr Skript stückweise und läuft sonst halb alt, halb neu
+(gemessen); ein laufendes Binary lässt sich nicht überschreiben (ETXTBSY,
+erster Rollback-Test 22.09.). Reihenfolge bei Diensten:
+**stoppen → sichern → tauschen → starten → prüfen**.
+
+### Regel U9 — Am Ende steht der Zustand, nicht der Exitcode
+
+Nach den Modulen ruft uuo jedes Modul mit `--zustand` auf (Software,
+Fassung, Dienst läuft ja/nein) und schreibt die Antworten in die
+Bilanz. Grund: Ein Exitcode 0 belegt nicht, dass der Dienst danach
+läuft — ein Neustart reißt Dienste ab, die keinen Autostart haben
+(gemessen). Wer `--zustand` nicht kann, erscheint als „kein
+Zustand“.
+
+### Regel U10 — Keine Geheimnisse in uuo
+
+Zugangsdaten bleiben, wo sie heute liegen (`/etc/backup/nas.cred`
+0600, Drop-ins der Dienste). uuo und seine Module lesen sie, schreiben
+sie nie ins Protokoll. Im Repo stehen nur `*.example` mit
+Platzhaltern. Vor jedem Push: Scan (repo-hygiene).
+
+Geheimnisse gehören nicht in `Environment=` einer systemd-Unit: Dort
+sind sie per `systemctl show` für jeden Benutzer lesbar. Die Vorlage
+liest sie aus einer Datei mit 0600.
+
+### Regel U14 — Leitlinien für Module (stehen in der Vorlage)
+
+Aus der Auswertung des Laufs vom 02.10. (3 von 7 rot) und den Fixen
+vom 03.10. Die Vorlage setzt sie um; wer ein Modul daraus baut, erbt sie:
+
+1. **Laden → gegen die echte Konfiguration prüfen → sichern →
+   tauschen.** Nie umgekehrt. Ein gescheitertes Update hinterlässt
+   „Bestand unverändert“ (caddy und headscale am 02.10.).
+2. **Prüfen als Dienstbenutzer**, auf einer Kopie in `$UUO_TMP`.
+   Gemessen: `caddy validate` als `dietpi` scheiterte an den
+   Leserechten und wurde als „Konfiguration abgelehnt“ gemeldet.
+3. **Feste Pfade statt `find | head -1`**, dazu prüfen, ob die Datei
+   wirklich ein ELF ist. Gemessen: Der Treffer war eine Textdatei
+   (rc 127), gemeldet als „falsche Architektur?“.
+4. **Keine Vermutung in eine Fehlermeldung.** Ins Protokoll gehört die
+   Ausgabe des gescheiterten Befehls und sein rc.
+5. **Große Übertragungen in Abschnitten**, je Abschnitt wiederholbar,
+   in eine `.part`-Datei; umbenannt wird erst nach der Größenprüfung.
+   Gemessen: `cp` über CIFS brach nach 30 min ab (EAGAIN).
+6. **Zustandsmarken zuletzt schreiben**, nach dem letzten Schritt, der
+   scheitern kann (`.systemstand` in fullbackup).
+7. **Kann ein Modul die eigene Fassung nicht ermitteln, ist das ein
+   Befund** und kein OK (`installiert: unbekannt` beim Briefkasten).
+
+### Regel U15 — Was ins Repo darf
+
+Im Repo stehen Orchestrator, Bibliothek, Installer und Vorlagen —
+**neutral**, mit Variablen und Platzhaltern. Gerätenamen, Adressen,
+DuckDNS-Namen, Freigaben und Messwerte eines bestimmten Rechners
+gehören nicht hinein (woa-l A15; der Bestand nennt einige davon in
+den Befunden und Kommentaren).
+
+**Fertige Module im Repo nur für das Nötige** (E9):
+
+| Modul | Rolle |
+|---|---|
+| `10-update_fullbackup.sh` | Sicherung, Rollback-Anker (U5) |
+| `20-update_system.sh` | Betriebssystem (DietPi/apt) |
+| `25-update_pishrink.sh` + PC-Teil `pc/pihole-shrink.*` | Verkleinerungswerkzeug der Sicherung. Im Bestand lag es als `.vorlage-fuer-pc` außerhalb der Liste; in uuo läuft es auf dem Gerät und hält dort pishrink aktuell, das PC-Teil bezieht es von dort |
+
+Die übrigen Module des pihole (pihole, vaultwarden, caddy, headscale)
+sind die Quelle der Vorlagen und bleiben Module ihres Betreibers. Eine Software,
+die uuo nutzt, bringt ihr Modul selbst mit (woa-l:
+`90-update_briefkasten.sh`, A16; rag4ll: `bg-pull-models`).
+
+### Regel U16 — Vorlagen: ausfüllen, nicht programmieren
+
+Abgeleitet aus den Lieferformen, die live laufen:
+
+| Vorlage | Lieferform | Quelle im Bestand |
+|---|---|---|
+| `templates/modul.sh.template` + `modul.conf.template` | Variable `QUELLE_ART`: `github-release` (Binärdatei aus einem Release), `apt` (Paketquelle), `skript` (einzelne Datei aus einem Repo), `eigener-updater` (Software bringt ihren Updater mit) | caddy, headscale, vaultwarden · system · pishrink · pihole |
+| `templates/sicherung.sh.template` + `.conf.template` | Modul mit `uuo-rolle: sicherung`, rc 10/11, `--reparieren` (U5) | fullbackup |
+
+Ein Modul entsteht so: Vorlage kopieren nach `NN-update_<name>.sh`,
+Konfig ausfüllen (Name, Fassung, Projekt, Quelle, Dienst, Dienstbenutzer,
+Prüfbefehl, Pfade), fertig. Der Ablauf (U14: laden → prüfen → sichern →
+tauschen → prüfen → ggf. Rollback), der Modulkopf (U3) und die Exitcodes
+(§4) stehen in der Vorlage und werden nicht neu geschrieben.
+
+Was eine Software zusätzlich braucht und die Vorlage nicht kann, gehört
+in eine benannte Einhängestelle der Vorlage (z. B. `vor_tausch`,
+`nach_tausch`), nicht in eine Kopie des Ablaufs. Sonst gibt es den Ablauf
+in jedem Modul anders (Doppelimplementierung).
+
+Für die mitgelieferten Module gilt: `pihole-shrink` bezieht pishrink
+aus dem pishrink-Modul und lädt es nicht selbst.
+
+---
+
+## 9. Installer und Uninstaller
+
+### Regel U11 — Installer: idempotent, ein Lauf genügt immer
+
+`install.sh [--dry-run] [--home DIR] [--conf DATEI]`
+
+- Fehlt uuo: installieren (Programm, `lib_common.sh`, die nötigen
+  Module, Vorlagen nach `$UUO_HOME/templates/`, Cron, profile.d,
+  logrotate). Ein vorhandenes Modul gleichen Namens ersetzt er nur bei
+  älterer Fassung (U3).
+- uuo da: auf die neue Fassung bringen; **Module fremder Projekte
+  bleiben unberührt**.
+- Bestand vor uuo (`/home/dietpi/scripts/update_orchestrator.sh`
+  ohne uuo-Kopf): `migrate_from pre-uuo` (U12).
+- `VERSION` aus dem Repo wird ins System gestempelt; `uuo --version`
+  antwortet ohne Repo.
+- Jeder Lauf schreibt ein Protokoll nach `logs/`.
+
+Ein Projekt-Installer (woa-l) ruft `install.sh` auf, übergibt seine
+Werte über `--conf` bzw. Umgebung (E8) und legt danach **nur seine
+Datei** in `modules/` (und ggf. `melder/`) ab (woa-l A16a).
+
+### Regel U12 — Übernahme des Bestands
+
+Reihenfolge (woa-l A10d), ein Lauf, umkehrbar:
+
+1. Sicherungsmodul **einzeln** auslösen, Ergebnis prüfen. Ohne
+   gelungene Sicherung bricht die Übernahme ab.
+2. Alles Bestehende sichern: Orchestrator, `modules/`, Cron-Eintrag
+   nach `$UUO_STATE/vor-uuo-<stempel>/`.
+3. Bestandsmodule umbenennen (E5, Tabelle U2). Den Modulkopf (U3)
+   ergänzen, Inhalt sonst unverändert.
+4. Orchestrator durch uuo ersetzen (U8), Cron-Eintrag ersetzen.
+5. Trockenlauf: Es müssen genau die Module erkannt werden, die vorher
+   in der Liste standen. Sonst Rückweg aus Schritt 2.
+
+Bestehende Pfade (Installationsort, Protokoll, Sicherungsverzeichnis)
+werden **übernommen**, nicht auf neue Vorgaben umgezogen.
+
+Abweichung von woa-l A10d Punkt 3 („übergangsweise beide
+Namensformen“): Die alten Namen bekommen einfach die Zahl vorangestellt
+(E5, Entscheidung 09.10.). Umbenennen und Austausch geschehen in
+**einem** Installerlauf, der Rückweg liegt in Schritt 2. Die alte Form
+wird nicht erkannt.
+
+### Regel U13 — Uninstaller entfernt nur, was uuo gehört
+
+`install.sh --uninstall [--dry-run]`
+
+- entfernt: uuo-Programm, Cron/Timer, profile.d, logrotate-Regel,
+  Module mit `uuo-projekt: uuo`
+- entfernt außerdem: Pakete, die der Installer selbst nachinstalliert
+  hat (laut Manifest; Entscheidung 02.10., gilt wie in woa-l)
+- lässt stehen: Module anderer Projekte (meldet sie), Protokolle,
+  Sicherungen, Konfiguration. Protokolle und Sicherungen sind der
+  Beleg und der Rückweg; sie wegzuwerfen nimmt beides.
+- Wurde ein Bestand übernommen: bietet an, ihn aus
+  `vor-uuo-<stempel>/` zurückzuholen
+
+---
+
+## 10. Variablen
+
+Konfiguration in `/etc/uuo/uuo.conf`, nach dem Muster des Bestands
+(`/etc/backup/fullbackup.conf`). Modul-Konfigurationen bleiben, wo sie
+liegen. Vorgaben im Code mit `${VAR:-vorgabe}`; die Konfig überschreibt.
+Zeitsteuerung bleibt **cron** wie live (`/etc/cron.d/…`, E10), Zeitplan
+aus `UUO_ZEITPLAN`.
+
+| Variable | Bestand (Vorgabe nach Übernahme) |
+|---|---|
+| `UUO_HOME` | `/home/dietpi/scripts` |
+| `UUO_LOG_FILE` | `/mnt/dietpi_userdata/logs/dietpi_safe_sync.log` |
+| `UUO_BACKUP_DIR` | `/var/backups/manual_bins` |
+| `UUO_BACKUP_KEEP` | 5 |
+| `UUO_TMP` | `/var/tmp` (nicht `/tmp`: tmpfs, Ursache des headscale-Fehlers) |
+| `UUO_STATE` | `/var/lib/uuo` |
+| `UUO_LOCK` | `/tmp/updateroutine.lock` |
+| `UUO_ZEITPLAN` | `0 21 * * 5` (Fr 21:00) |
+| `UUO_BENUTZER` | `dietpi` |
+| `UUO_SICHERUNG_WARTEN_S` / `_VERSUCHE` | 300 / 3 |
+
+Modulspezifische Werte (NAS, Pfade der Dienste, Architektur) bleiben
+im Modul bzw. seiner Konfig; die Liste der fest verdrahteten Werte je
+Modul steht in der Faktenaufnahme (§5). Architektur wird ermittelt
+(`dpkg --print-architecture`), nicht angenommen (heute `arm64` fest in
+vaultwarden und caddy).
+
+---
+
+## 11. Offen
+
+Beantwortet (09.10., aus Live-Stand und früheren Entscheidungen; Belege
+in der Faktenaufnahme): Pause bis Freigabe (U5) · cron, Fr 21:00 ·
+`/etc/uuo/` · bash · nur nötige Module, Software nur als Vorlage (U15, U16) ·
+Bezugsweg: höchstes `vX.Y.Z`-Tag (`sort -V`) als Tarball mit sha256
+(GLOBAL) · Uninstaller lässt Protokolle/Sicherungen stehen (U13) ·
+A10d-Abweichung (U12, E5) · `bg-pull-models` bringt rag4ll als
+eigenes Modul mit (Entscheidung 02.10., U15).
+
+Ebenfalls beantwortet (09.10.): Die PC-Teile (`pihole-shrink.*`)
+kommen mit dem pishrink-Modul ins Repo. Das Werkzeug pishrink selbst bezieht `pihole-shrink.sh`
+aus dem bestehenden pishrink-Modul (`update_pishrink.sh`) und lädt es
+**nicht** selbst nach. Heute tut es das doppelt (`pishrink_aktualisieren`, eigene
+Download-Quelle). Das ist eine Doppelimplementierung und wird entfernt.
+
+Quelle fürs Repo ist der laufende Bestand (`/home/dietpi/scripts`,
+Cron-Eintrag). Die übernommenen Dateien sind beim Import je Datei per
+sha256 gegen den Bestand geprüft; danach wurden nur feste Werte durch
+Variablen und Platzhalter ersetzt.

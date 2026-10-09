@@ -1,0 +1,75 @@
+# uuo — universal update orchestrator
+
+*Deutsche Fassung: [README-de.md](README-de.md)*
+
+**Status: pre-alpha, untagged** (version in `VERSION`). This repository
+contains design, roadmap and changelog plus the orchestrator, library
+and bundled modules. These were imported from a running update routine
+and parameterised. Installer, templates and tests are still missing (see
+[docs/ROADMAP.md](docs/ROADMAP.md)). Design documents are in German.
+
+---
+
+## What this is
+
+A weekly update and backup routine for single-board computers
+(DietPi/Debian). It backs up first, then updates the system, then every
+piece of software that ships its own module.
+
+- **A module is a file.** uuo reads `modules/` and runs every file
+  `NN-<name>.sh` in numeric order. There is no list to maintain.
+- **Backup first.** If the backup fails, uuo waits, tries a repair (for
+  example re-mounting the target) and backs up again. If that still
+  fails, it pauses all updates until released and reports loudly.
+- **A failing module does not stop the chain.** The exception is the
+  backup. The exit code is the number of failed modules.
+- **Every run is logged in full**, success included.
+
+## What uuo ships and what it does not
+
+| Part | Where | Content |
+|---|---|---|
+| Orchestrator | `uuo` | run control |
+| Library | `modules/lib_common.sh` | logging, backup, rollback, service checks, apt gates |
+| Backup | `modules/10-update_fullbackup.sh` | data snapshot every run, full image on system change |
+| System | `modules/20-update_system.sh` | apt + dietpi-update |
+| pishrink | `modules/25-update_pishrink.sh` | keeps the shrinking tool current |
+| PC part | `pc/` | shrinks the image on a PC (WSL), not on the device |
+| Templates | `templates/` | cron entry; module templates to follow |
+
+**uuo does not ship modules for specific software (web server, password
+service, …).** Whoever uses uuo builds their module from the template,
+fills in the variables and ships it with their software. One example is
+woa-l with `90-update_briefkasten.sh`.
+
+## Order numbers
+
+| Number | Purpose |
+|---|---|
+| `10` | backup, always first |
+| `20–29` | operating system and backup tools |
+| `30–79` | services with their own binary swap |
+| `90–98` | modules of other projects |
+| `99` | reserved for uuo |
+
+## Requirements
+
+bash, sudo, cron, apt. So far only tested on the device the code was
+taken from (DietPi, arm64).
+
+## Usage
+
+```sh
+DRY_RUN=1 bash uuo                 # dry run, changes nothing
+DRY_RUN=1 MODULES="system" bash uuo
+bash uuo                           # live
+```
+
+The orchestrator still calls `update_<name>.sh` from a fixed list.
+Discovery via `NN-<name>.sh` is the next step (ROADMAP 2).
+
+## Documents
+
+- [docs/DESIGN.md](docs/DESIGN.md): decisions and rules
+- [docs/ROADMAP.md](docs/ROADMAP.md): what is missing
+- [CHANGELOG.md](CHANGELOG.md): what changed

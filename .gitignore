@@ -1,0 +1,31 @@
+# Laufzeit und Zustand -- nie im Repo.
+logs/
+*.log
+*.pid
+*.lock
+*.part
+
+# Echte Konfiguration. Im Repo liegen nur *.example mit Platzhaltern,
+# die echten Werte erzeugt der Installer.
+*.conf
+!*.conf.example
+*.cred
+*.env
+.env
+token
+*.token
+secrets/
+
+# Pruefwerkzeuge fuer Geheimnisse und Personenbezug bleiben lokal.
+check-secrets.sh
+check-pii.sh
+
+# Sessionuebergaben und lokale Befunde: Arbeitsstand, kein Projektinhalt.
+uebergaben/
+*.local.md
+
+# Sicherungen und Pakete
+*.bak*
+*.vor-*
+*.tar.gz
+*.tgz
