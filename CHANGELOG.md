@@ -14,6 +14,10 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - `install.sh` fragt das Sicherungsziel ab bzw. nimmt es mit `--ziel`, prüft es vor dem Schreiben und ändert es nur mit `--ziel-neu`
 - Warnung, wenn das Ziel auf dem Systemdatenträger liegt oder ein USB-Ziel FAT32 ist
 - Beispielkonfiguration für caddy zur Modulvorlage (`templates/beispiele/caddy.conf.example`)
+- `uuo --staende <modul>` und `uuo --rollback <modul> [stand]`: gesicherte Stände zeigen und zurückholen
+- `uuo --erzwingen <modul>`: Neubezug auch bei gleicher Fassung
+- Kurzbefehl `cls` (wie `clear`), nur wo es ihn noch nicht gibt
+- Der Installer legt ein eigenes Arbeitsverzeichnis für die Module an
 - Design, Roadmap und Changelog als Blaupause
 - Orchestrator `uuo` und Bibliothek `modules/lib_common.sh` aus dem laufenden Bestand
 - Mitgelieferte Module: Sicherung (`10-update_fullbackup.sh`), System (`20-update_system.sh`), pishrink (`25-update_pishrink.sh`)
@@ -41,6 +45,9 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Sicherungsvorlage `templates/sicherung.sh.template` mit Konfiguration: Datenstand, wahlweise Vollstand, Reparatur
 
 ### Geändert
+- Die Modulvorlage sichert vor dem Laden statt nach der Prüfung
+- Die Prüfkopie bekommt Eigentümer und Rechte des Originals; kann der Dienstbenutzer sie nicht ausführen, sagt die Meldung das
+- Alte Schalter wie `FORCE_CADDY=1` wirken in Modulen aus der Vorlage weiter
 - Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`
 - Der Cron-Eintrag sperrt nicht mehr selbst; die Sperre liegt allein in uuo
 - Eine bestehende Sicherungskonfiguration ohne `ZIEL_ART` gilt weiter als NAS-Ziel

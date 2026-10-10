@@ -12,11 +12,20 @@
 # braucht, gehoert in eine Einhaengestelle der Konfiguration (vor_sicherung,
 # vor_tausch, nach_tausch, zusatz_pruefung) -- nicht in eine Kopie hier.
 #
-# Ablauf (U14): Gate -> laden -> pruefen (als Dienstbenutzer, auf einer
-# Kopie) -> sichern -> tauschen -> pruefen -> ggf. Rollback.
+# Ablauf (U14): Gate -> sichern -> laden -> pruefen (als Dienstbenutzer,
+# auf einer Kopie mit den Rechten des Originals) -> tauschen -> pruefen
+# -> ggf. Rollback.
 # Exitcodes (DESIGN §4): 0 OK, nichts zu tun oder Quelle verschoben
-# (WARNUNG); 1 Fehler, Bestand unveraendert oder Rollback gelaufen.
-# FORCE_UPDATE=1 bezieht neu, auch bei gleicher Fassung.
+# (WARNUNG); 1 Fehler, Bestand unveraendert oder Rollback gelaufen;
+# 2 Aufruffehler.
+# FORCE_UPDATE=1 bezieht neu, auch bei gleicher Fassung. Der alte Name
+# FORCE_<NAME>=1 (z. B. FORCE_CADDY) wirkt ebenso.
+#
+# Befehle (auch ueber `uuo --staende <modul>` / `uuo --rollback <modul>`):
+#   --staende                 gesicherte Staende, neuester zuerst
+#   --rollback [stand]        Stand zurueckholen (Vorgabe: neuester); der
+#                             aktuelle Stand wird vorher gesichert
+#   --list, --list-backups    wie --staende (Name aus dem Bestand)
 
 set -uo pipefail
 SELBST="${BASH_SOURCE[0]}"
@@ -32,6 +41,19 @@ if ! [[ "$NAME" =~ ^[a-z0-9_-]+$ ]]; then
     exit 1
 fi
 LOG_TAG="$(printf '%s' "$NAME" | tr '[:lower:]' '[:upper:]')"
+
+AKTION="update"; STAND=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --staende|--list|--list-backups) AKTION="staende" ;;
+        --rollback) AKTION="rollback"
+                    case "${2:-}" in ""|-*) ;; *) STAND="$2"; shift ;; esac ;;
+        *) echo "Unbekannte Option: $1 (--staende, --rollback [stand])" >&2; exit 2 ;;
+    esac
+    shift
+done
+# Eine Auskunft gehoert zu dem, der fragt, nicht ins Protokoll (Bestand pihole).
+[ "$AKTION" = staende ] && export UPDATEROUTINE_LOG_WIRED=1
 # shellcheck source=/dev/null
 source "${HIER}/lib_common.sh"
 UUO_TMP="${UUO_TMP:-/var/tmp}"
@@ -69,6 +91,59 @@ case "$QUELLE_ART" in
                         || { log_err "eigener-updater braucht UPDATE_BEFEHL und SICHERUNG_PFADE (${KONF})"; exit 1; } ;;
     *)              log_err "QUELLE_ART unbekannt oder leer: '${QUELLE_ART}' (${KONF})"; exit 1 ;;
 esac
+
+# Alter Schaltername des Bestands (FORCE_CADDY usw.) wirkt wie FORCE_UPDATE.
+ALT_FORCE="FORCE_${LOG_TAG//-/_}"
+[ "${!ALT_FORCE:-0}" = "1" ] && FORCE_UPDATE=1
+
+# --- Befehle: Staende zeigen, Stand zurueckholen ----------------------------
+staende() {  # Pfade der Sicherungen dieses Moduls, neuester zuerst
+    # ls -t statt find -printf: laeuft auch mit BusyBox. Der Stand vor einem
+    # Rollback liegt als <name>-vor-rollback.* daneben und ist ebenso waehlbar.
+    sudo sh -c "ls -1t -- '${BACKUP_DIR}/${NAME}.'* '${BACKUP_DIR}/${NAME}-vor-rollback.'* 2>/dev/null" 2>/dev/null
+}
+stand_name() { local b="${1##*/}"; b="${b#"$NAME"}"; b="${b#.}"; b="${b#-}"; printf '%s' "${b%.tgz}"; }
+if [ "$AKTION" = staende ]; then
+    liste="$(staende)"
+    if [ -z "$liste" ]; then echo "${NAME}: keine Staende in ${BACKUP_DIR}"; exit 0; fi
+    while IFS= read -r f; do
+        printf '%s  %s\n' "$(stand_name "$f")" "$f"
+    done <<<"$liste"
+    exit 0
+fi
+if [ "$AKTION" = rollback ]; then
+    if [ -n "$STAND" ]; then
+        BAK="$(staende | while IFS= read -r f; do [ "$(stand_name "$f")" = "$STAND" ] && { echo "$f"; break; }; done)"
+    else
+        BAK="$(staende | head -n1)"
+    fi
+    if [ -z "$BAK" ]; then
+        log_err "Rollback: kein Stand ${STAND:-vorhanden} fuer ${NAME} in ${BACKUP_DIR} (uuo --staende ${NAME})"; exit 1
+    fi
+    log_warn "Rollback angefordert: ${NAME} auf Stand $(stand_name "$BAK")"
+    BACKUP_STAMP="${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}"; export BACKUP_STAMP
+    case "$BAK" in
+        *.tgz)
+            # Archiv eines eigenen Updaters: aktuellen Stand erst sichern, dann zurueck.
+            backup_tree "${NAME}-vor-rollback" "${SICHERUNG_PFADE[@]}" >/dev/null \
+                || { log_err "Aktueller Stand nicht sicherbar -- Rollback abgebrochen, nichts geaendert"; exit 1; }
+            [ "$DRY_RUN" = "1" ] && { log "TROCKEN wuerde zurueckspielen: ${BAK}"; exit 0; }
+            dienst_stop_rb() { [ -n "$DIENST" ] && sudo systemctl stop "$DIENST" 2>/dev/null; return 0; }
+            dienst_stop_rb
+            restore_tree "$BAK" || exit 1
+            if [ -n "$DIENST" ]; then
+                sudo systemctl start "$DIENST" 2>/dev/null
+                service_healthy "$DIENST" 10 || { log_err "${DIENST} laeuft nach dem Rollback nicht"; exit 1; }
+            fi ;;
+        *)
+            backup_file "$ZIEL" "${NAME}-vor-rollback" >/dev/null \
+                || { log_err "Aktueller Stand nicht sicherbar -- Rollback abgebrochen, nichts geaendert"; exit 1; }
+            [ "$DRY_RUN" = "1" ] && { log "TROCKEN wuerde zurueckspielen: ${BAK} -> ${ZIEL}"; exit 0; }
+            restore_file "$BAK" "$ZIEL" "$DIENST" || exit 1 ;;
+    esac
+    log_ok "${NAME} steht auf Stand $(stand_name "$BAK") (der Stand davor liegt unter ${NAME}-vor-rollback.${BACKUP_STAMP})"
+    exit 0
+fi
 
 # --- Hilfen ----------------------------------------------------------------
 architektur() {  # nie fest (DESIGN §10)
@@ -140,7 +215,20 @@ if [ "$QUELLE_ART" != eigener-updater ] && [ "${FORCE_UPDATE:-0}" != "1" ] && [ 
     exit 0
 fi
 
-# --- 2. laden --------------------------------------------------------------
+# --- 2. sichern (vor dem Laden, U14.1) --------------------------------------
+# Gesichert wird der laufende Stand, sobald feststeht, dass es etwas zu tun
+# gibt. Scheitert danach Laden oder Pruefen, bleibt die Sicherung liegen
+# (BACKUP_KEEP raeumt); scheitert der Lauf mittendrin, ist sie schon da.
+vor_sicherung || { log_err "vor_sicherung gescheitert -- Bestand unveraendert"; exit 1; }
+BAK=""; BAK_TREE=""
+BACKUP_STAMP="${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}"; export BACKUP_STAMP
+if [ "$QUELLE_ART" = eigener-updater ]; then
+    BAK_TREE="$(backup_tree "$NAME" "${SICHERUNG_PFADE[@]}")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
+elif [ -n "$ZIEL" ]; then
+    BAK="$(backup_file "$ZIEL" "$NAME")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
+fi
+
+# --- 3. laden --------------------------------------------------------------
 NEW=""
 ARCH="$(architektur)"
 if [ "$QUELLE_ART" = github-release ]; then
@@ -172,7 +260,7 @@ elif [ "$QUELLE_ART" = skript ]; then
     NEW="${TMP_DIR}/neu"
 fi
 
-# --- 3. pruefen (vor jedem Eingriff) ---------------------------------------
+# --- 4. pruefen (vor dem Tausch) --------------------------------------------
 if [ "$DRY_RUN" != "1" ] && [ -n "$NEW" ]; then
     [ -s "$NEW" ] || { log_err "Neue Datei fehlt oder ist leer (${NEW#"$TMP_DIR"/}) -- Bestand unveraendert"; exit 1; }
     if [ "$QUELLE_ART" = skript ]; then
@@ -194,8 +282,21 @@ if [ "$DRY_RUN" != "1" ] && [ -n "$NEW" ]; then
         ben="${ben:-root}"
         PRUEF_DIR="$(sudo mktemp -d "${UUO_TMP}/uuo-pruef-${NAME}.XXXXXX")" && [ -n "$PRUEF_DIR" ] \
             || { log_err "Kein Pruefverzeichnis in ${UUO_TMP} -- Bestand unveraendert"; exit 1; }
-        sudo chmod 0755 "$PRUEF_DIR"
+        # Die Kopie bekommt Eigentuemer und Rechte des Originals, ihr Ordner die
+        # des Ordners, in dem das Original liegt (U14.2): Was der Dienstbenutzer
+        # dort ausfuehren darf, darf er hier -- nicht mehr, nicht weniger.
+        # stat statt --reference: das kennt BusyBox nicht.
+        sudo chmod "$(stat -c %a "$(dirname -- "$ZIEL")" 2>/dev/null || echo 755)" "$PRUEF_DIR"
         sudo install -m 0755 "$NEW" "${PRUEF_DIR}/neu"
+        if [ -e "$ZIEL" ]; then
+            sudo chown "$(stat -c %u:%g "$ZIEL")" "${PRUEF_DIR}/neu" 2>/dev/null
+            sudo chmod "$(stat -c %a "$ZIEL")" "${PRUEF_DIR}/neu" 2>/dev/null
+        fi
+        rechte="$(sudo stat -c '%U:%G %a' "${PRUEF_DIR}/neu" 2>/dev/null) in $(sudo stat -c '%U:%G %a' "$PRUEF_DIR" 2>/dev/null), darueber $(stat -c '%U:%G %a' "$(dirname -- "$PRUEF_DIR")" 2>/dev/null)"
+        if ! sudo -u "$ben" test -x "${PRUEF_DIR}/neu"; then
+            log_err "${ben} kann die Pruefkopie nicht ausfuehren (${rechte}) -- Rechte von ${UUO_TMP} pruefen (install.sh setzt sie). Tausch abgelehnt, Bestand unveraendert"
+            exit 1
+        fi
         pa=("${PRUEF_ARGS[@]//\{neu\}/${PRUEF_DIR}/neu}")
         if [ "$QUELLE_ART" = skript ]; then cmd=(bash "${PRUEF_DIR}/neu" "${pa[@]}"); else cmd=("${PRUEF_DIR}/neu" "${pa[@]}"); fi
         if ausgabe="$(sudo -u "$ben" "${cmd[@]}" 2>&1)"; then
@@ -210,15 +311,6 @@ if [ "$DRY_RUN" != "1" ] && [ -n "$NEW" ]; then
     fi
 fi
 
-# --- 4. sichern ------------------------------------------------------------
-vor_sicherung || { log_err "vor_sicherung gescheitert -- Bestand unveraendert"; exit 1; }
-BAK=""; BAK_TREE=""
-BACKUP_STAMP="${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}"; export BACKUP_STAMP
-if [ "$QUELLE_ART" = eigener-updater ]; then
-    BAK_TREE="$(backup_tree "$NAME" "${SICHERUNG_PFADE[@]}")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
-elif [ -n "$ZIEL" ]; then
-    BAK="$(backup_file "$ZIEL" "$NAME")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
-fi
 
 rueckweg() {  # rueckweg <grund>
     log_err "$1 -- Rollback"

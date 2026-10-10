@@ -79,7 +79,7 @@ pruef "V2 keine neue Fassung: rc 0, unveraendert" "$([ $rc = 0 ] && [ "$(sha256s
 # V3 Pruefung gegen Konfig lehnt ab -> Bestand unveraendert, kein Backup
 modul v3; echo 'PRUEF_ARGS=(-c "import sys; sys.exit(4)")' >>"$K"; vor="$(sha256sum "$Z")"; lauf; rc=$?
 pruef "V3 Pruefung lehnt ab: rc 1, Ziel unveraendert" "$([ $rc = 1 ] && [ "$(sha256sum "$Z")" = "$vor" ] && [ "$(im_log 'LEHNT')" = 0 ]; echo $?)"
-pruef "V3 vor dem Sichern abgelehnt (kein Backup, kein stop)" "$([ -z "$(ls "$F/backup")" ] && ! grep -q 'systemctl stop' "$F/spur" 2>/dev/null; echo $?)"
+pruef "V3 gesichert vor dem Laden, abgelehnt vor dem Tausch (Backup da, kein stop)" "$([ -n "$(ls "$F/backup")" ] && ! grep -q 'systemctl stop' "$F/spur" 2>/dev/null; echo $?)"
 
 # V4 Pruefung besteht ({neu} wird ersetzt)
 modul v4; echo 'PRUEF_ARGS=(-c "import sys,os; sys.exit(0 if os.path.basename(sys.argv[1])==\"neu\" else 5)" "{neu}")' >>"$K"; lauf; rc=$?
@@ -95,7 +95,7 @@ sed -i "s/probe_${NEUFASS}_/probe_9.9.9_/" "$F/api/repos/x/probe/releases/latest
 cp "$ELF" "$F/rel/probe_9.9.9_linux_arm64"; cp "$ELF" "$F/rel/probe_9.9.9_linux_amd64"
 vor="$(sha256sum "$Z")"; lauf; rc=$?
 pruef "V6 falsche Fassung im Build: rc 1, unveraendert" "$([ $rc = 1 ] && [ "$(sha256sum "$Z")" = "$vor" ] && [ "$(im_log 'erwartet 9.9.9')" = 0 ]; echo $?)"
-pruef "V6 vor dem Sichern abgelehnt (kein Backup, kein stop)" "$([ -z "$(ls "$F/backup")" ] && ! grep -q 'systemctl stop' "$F/spur" 2>/dev/null; echo $?)"
+pruef "V6 gesichert vor dem Laden, abgelehnt vor dem Tausch (Backup da, kein stop)" "$([ -n "$(ls "$F/backup")" ] && ! grep -q 'systemctl stop' "$F/spur" 2>/dev/null; echo $?)"
 
 # V7 kein ELF -> abgelehnt
 modul v7; printf '#!/bin/sh\necho %s\n' "$NEUFASS" >"$F/rel/probe_${NEUFASS}_linux_arm64"; cp "$F/rel/probe_${NEUFASS}_linux_arm64" "$F/rel/probe_${NEUFASS}_linux_amd64"
@@ -143,6 +143,44 @@ modul v14; mkdir -p "$F/daten"; echo alt >"$F/daten/x"
 printf 'QUELLE_ART="eigener-updater"\nDIENST="probe"\nUPDATE_BEFEHL="echo kaputt >%s/daten/x; exit 3"\nSICHERUNG_PFADE=(%s/daten)\n' "$F" "$F" >"$K"
 lauf; rc=$?
 pruef "V14 eigener-updater scheitert: Archiv zurueck" "$([ $rc = 1 ] && grep -qx alt "$F/daten/x"; echo $?)"
+
+# V15 Reihenfolge: gesichert wird VOR dem Laden (Gate > sichern > laden)
+modul v15; lauf
+s="$(grep -n 'Backup angelegt' "$F/log" | head -n1 | cut -d: -f1)"; l="$(grep -n 'Lade ' "$F/log" | head -n1 | cut -d: -f1)"
+pruef "V15 sichern vor laden" "$([ -n "$s" ] && [ -n "$l" ] && [ "$s" -lt "$l" ]; echo $?)"
+
+# V16 Download scheitert -> Sicherung liegt trotzdem, Ziel unveraendert
+modul v16; rm -f "$F"/rel/probe_*; vor="$(sha256sum "$Z")"; lauf; rc=$?
+pruef "V16 Download weg: rc 1, Ziel unveraendert, Sicherung da" "$([ $rc = 1 ] && [ "$(sha256sum "$Z")" = "$vor" ] && [ -n "$(ls "$F/backup")" ]; echo $?)"
+
+# V17 Pruefkopie hat Rechte des Originals; Benutzer kann sie nicht ausfuehren -> klare Meldung
+modul v17; echo 'PRUEF_ARGS=(-c "import sys; sys.exit(0)")' >>"$K"; chmod 0700 "$Z"
+printf '#!/bin/sh\n[ "$1" = "-u" ] && shift 2\nif [ "$1" = test ] && [ "$2" = -x ]; then echo "test -x $3 $(stat -c %%a "$3")" >>"$SPUR"; fi\nexec "$@"\n' >"$F/sudo"; chmod +x "$F/sudo"
+env PATH="$F:$B:$PATH" SPUR="$F/spur" W_DIENST_TOT="$F/tot" UUO_MODUL_KONF_DIR="$F/conf" UUO_TMP="$F" \
+    LOG_FILE="$F/log" BACKUP_DIR="$F/backup" UPDATEROUTINE_LOG_WIRED=1 DRY_RUN=0 bash "$M" >>"$F/log" 2>&1
+pruef "V17 Pruefkopie mit Rechten des Originals (0700)" "$(grep -q 'test -x .*/neu 700' "$F/spur"; echo $?)"
+modul v17b; echo 'PRUEF_ARGS=(-c "import sys; sys.exit(0)")' >>"$K"
+printf '#!/bin/sh\n[ "$1" = "-u" ] && shift 2\n[ "$1" = test ] && [ "$2" = -x ] && exit 1\nexec "$@"\n' >"$F/sudo"; chmod +x "$F/sudo"
+vor="$(sha256sum "$Z")"
+env PATH="$F:$B:$PATH" SPUR="$F/spur" W_DIENST_TOT="$F/tot" UUO_MODUL_KONF_DIR="$F/conf" UUO_TMP="$F" \
+    LOG_FILE="$F/log" BACKUP_DIR="$F/backup" UPDATEROUTINE_LOG_WIRED=1 DRY_RUN=0 bash "$M" >>"$F/log" 2>&1; rc=$?
+pruef "V17 nicht ausfuehrbar: rc 1, unveraendert, Meldung nennt die Rechte" "$([ $rc = 1 ] && [ "$(sha256sum "$Z")" = "$vor" ] && [ "$(im_log 'kann die Pruefkopie nicht ausfuehren')" = 0 ] && [ "$(im_log 'LEHNT')" = 1 ]; echo $?)"
+
+# V18 alter Schaltername FORCE_<NAME> wirkt wie FORCE_UPDATE
+modul v18; printf '#!/bin/sh\necho "probe %s"\n' "$NEUFASS" >"$Z"; lauf FORCE_PROBE=1; rc=$?
+pruef "V18 FORCE_PROBE=1 bezieht neu" "$([ $rc = 0 ] && cmp -s "$Z" "$ELF"; echo $?)"
+
+# V19 --staende und --rollback
+modul v19; lauf; lauf_a() { env PATH="$B:$PATH" SPUR="$F/spur" UUO_MODUL_KONF_DIR="$F/conf" UUO_TMP="$F" \
+    LOG_FILE="$F/log" BACKUP_DIR="$F/backup" DRY_RUN=0 bash "$M" "$@" 2>>"$F/log"; }
+out="$(lauf_a --staende)"
+pruef "V19 --staende listet den Stand" "$(printf '%s\n' "$out" | grep -q "/backup/probe\."; echo $?)"
+stand="$(printf '%s\n' "$out" | head -n1 | cut -d' ' -f1)"
+UPDATEROUTINE_LOG_WIRED=1 lauf_a --rollback "$stand" >>"$F/log"; rc=$?
+pruef "V19 --rollback <stand> holt den alten Stand zurueck" "$([ $rc = 0 ] && grep -q 'probe 1.0.0' "$Z"; echo $?)"
+pruef "V19 ... und sichert vorher den aktuellen" "$(ls "$F/backup" | grep -q '^probe-vor-rollback\.' && grep -l 'probe' "$F"/backup/probe-vor-rollback.* >/dev/null; cmp -s "$(ls -1t "$F"/backup/probe-vor-rollback.* | head -n1)" "$ELF"; echo $?)"
+UPDATEROUTINE_LOG_WIRED=1 lauf_a --rollback gibtsnicht >>"$F/log"; rc=$?
+pruef "V19 unbekannter Stand: rc 1, nichts geaendert" "$([ $rc = 1 ] && grep -q 'probe 1.0.0' "$Z"; echo $?)"
 
 echo "--- $ok ok, $rot rot"
 [ "$rot" = 0 ]

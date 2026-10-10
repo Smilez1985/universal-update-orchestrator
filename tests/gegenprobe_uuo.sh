@@ -75,6 +75,11 @@ mut m21 "T21 anderer rc"           'grep -qxF -- "$f" "$FEHLERSTAND"'      'grep
 mut m22 "T22 --quittieren"         'if rm -f -- "$MELDUNG" 2>/dev/null ||' 'if true ||'
 mut m23 "T23 Pause in der Meldung" 'melden "uuo: PAUSIERT -- Sicherung gescheitert" "$t";' ':;'
 mut m24 "T17 Erfolg meldet nichts" 'if [ "$failed" -gt 0 ] || [ "$teilsicherung" = "1" ]; then' 'if true; then'
+mut m25 "T25 --erzwingen"          '[ "$ERZWINGEN" = 1 ] && export FORCE_UPDATE=1'  ':'
+mut m26 "T26 --staende"            'bash "${M_DATEI[$treffer]}" --staende; rc=$?'  'bash "${M_DATEI[$treffer]}"; rc=$?'
+mut m27 "T27 --rollback <stand>"   '--rollback ${MODUL_STAND:+"$MODUL_STAND"}; rc=$?'  '--rollback; rc=$?'
+mut m27b "T27 --rollback waehrend" 'flock -n 9 || { echo "uuo: laeuft bereits (Sperre ${UUO_LOCK}) -- kein Rollback'  'true || { echo "uuo: laeuft bereits (Sperre ${UUO_LOCK}) -- kein Rollback'
+mut m28 "T28 unbekanntes Modul"    '[ -n "$treffer" ] || { echo "uuo: Modul ${MODUL_ZIEL} nicht gefunden'  'treffer=0; [ -n "$treffer" ] || { echo "uuo: Modul ${MODUL_ZIEL} nicht gefunden'
 
 echo "---"
 echo "$belegt belegt, $unbelegt unbelegt"

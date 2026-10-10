@@ -119,7 +119,9 @@ bash uuo                           # live
 More switches: `--nur caddy,system` (the backup still runs first),
 `--ohne-sicherung`, `--liste`, `--version`, `--freigeben` (lifts the
 pause after a failed backup, rc 10), `--quittieren` (marks the login
-notice as read). If uuo is already running, a
+notice as read), `--erzwingen caddy` (fetch again even at the same version),
+`--staende caddy` and `--rollback caddy [stand]` (list or restore a
+module's backups). If uuo is already running, a
 second call exits with rc 75.
 
 Tests: locally `bash tests/betroffen.sh` (only what the change touches; counter-checks only for new or changed tests). The full suite `bash tests/alle.sh` runs in GitHub CI.

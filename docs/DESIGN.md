@@ -149,7 +149,9 @@ Exitcodes:
 Exitcodes des Orchestrators: 0 alles sauber, N = Zahl gescheiterter
 Module, 2 Aufruffehler, 75 läuft bereits (Sperre belegt).
 
-Optional: Ein Modul versteht `--reparieren` (U5) und `--zustand` (U9).
+Optional: Ein Modul versteht `--reparieren` (U5) und `--zustand` (U9);
+Module aus der Vorlage zusätzlich `--staende` und `--rollback [stand]`
+(U16). rc 2 heißt dort „Aufruffehler bzw. Befehl unbekannt“.
 Versteht es sie nicht, endet es mit rc ≠ 0 bzw. ohne Ausgabe — uuo
 wertet das als „kann ich nicht“, nicht als Fehler.
 
@@ -375,12 +377,24 @@ liest sie aus einer Datei mit 0600.
 Aus der Auswertung des Laufs vom 02.10. (3 von 7 rot) und den Fixen
 vom 03.10. Die Vorlage setzt sie um; wer ein Modul daraus baut, erbt sie:
 
-1. **Laden → gegen die echte Konfiguration prüfen → sichern →
-   tauschen.** Nie umgekehrt. Ein gescheitertes Update hinterlässt
-   „Bestand unverändert“ (caddy und headscale am 02.10.).
+1. **Gate → sichern → laden → gegen die echte Konfiguration prüfen →
+   tauschen.** Gesichert wird, sobald feststeht, dass es etwas zu tun
+   gibt — vor dem Laden, nicht erst nach der Prüfung. Bricht ein Lauf
+   zwischen Prüfung und Sicherung ab, gäbe es sonst nur die Sicherung
+   der Vorwoche. Scheitert Laden oder Prüfen, bleibt die frische
+   Sicherung liegen (`BACKUP_KEEP` räumt); der Bestand bleibt
+   unverändert (caddy und headscale am 02.10.). Entscheidung 10.10.;
+   die frühere Reihenfolge „laden → prüfen → sichern“ ist ersetzt.
 2. **Prüfen als Dienstbenutzer**, auf einer Kopie in `$UUO_TMP`.
    Gemessen: `caddy validate` als `dietpi` scheiterte an den
    Leserechten und wurde als „Konfiguration abgelehnt“ gemeldet.
+   Die Kopie bekommt Eigentümer und Rechte des Originals, ihr Ordner
+   die des Ordners, in dem das Original liegt: Was der Dienstbenutzer
+   dort ausführen darf, darf er hier — nicht mehr, nicht weniger. Vor
+   der Prüfung wird gemessen, ob er die Kopie ausführen kann; wenn
+   nicht, nennt die Meldung die Rechte und nicht „Konfiguration
+   abgelehnt“ (gemessen 10.10.: ein Ordner mit 0700 auf dem Weg, und
+   der Fehler lautete auf die Konfiguration).
 3. **Feste Pfade statt `find | head -1`**, dazu prüfen, ob die Datei
    wirklich ein ELF ist. Gemessen: Der Treffer war eine Textdatei
    (rc 127), gemeldet als „falsche Architektur?“.
@@ -393,6 +407,50 @@ vom 03.10. Die Vorlage setzt sie um; wer ein Modul daraus baut, erbt sie:
    scheitern kann (`.systemstand` in fullbackup).
 7. **Kann ein Modul die eigene Fassung nicht ermitteln, ist das ein
    Befund** und kein OK (`installiert: unbekannt` beim Briefkasten).
+
+### Regel U18 — Rechte setzt der Installer, nicht das Modul im Lauf
+
+Leitbild: **Der Orchestrator ist der Installer, die Module füttern ihn.**
+Ein Modul sagt, was es braucht (Ziel, Dienst, Dienstbenutzer, Prüfung);
+Verzeichnisse, Eigentümer und Rechte, die über einen Lauf hinaus
+bestehen, legt `install.sh` an und stellt sie bei jedem Lauf wieder
+her. Ein Modul, das sich seine Rechte im Lauf selbst zurechtbiegt,
+verdeckt den Fehler, bis er im ungünstigsten Moment auftaucht.
+
+- Arbeitsverzeichnis `UUO_TMP` (Vorgabe `$UUO_STATE/tmp`): angelegt vom
+  Installer, Eigentümer `UUO_BENUTZER`, Rechte **0711** — ein
+  Dienstbenutzer kommt bis zu seiner Prüfkopie durch, auflisten kann er
+  den Ordner nicht. Jeder Ordner darüber muss durchlaufbar sein; der
+  Installer prüft das und warnt.
+- Rechte setzt der Installer nur auf einen Ordner unter `UUO_STATE`.
+  Zeigt `UUO_TMP` woandershin (alte Konfiguration mit `/var/tmp`, ein
+  Ordner des Nutzers), bleibt er unverändert: `chmod 0711` auf
+  `/var/tmp` nähme allen anderen Programmen ihr Temp-Verzeichnis. Eine
+  bestehende Installation mit `/var/tmp` läuft weiter (1777 ist
+  durchlaufbar).
+
+### Regel U19 — Kurzbefehle, die in alle Repos gehören
+
+Befehle, die sich auf den Geräten bewährt haben und nicht an ein Repo
+gebunden sind, liefert jedes unserer Repos mit, das eine Shell
+einrichtet — **nur, wenn es sie auf dem System noch nicht gibt**.
+Ein Alias, eine Funktion oder ein Programm gleichen Namens bleibt
+unberührt.
+
+| Befehl | Wirkung |
+|---|---|
+| `cls` | `clear` |
+
+uuo legt sie über `templates/kurzbefehle.sh` nach `/etc/bashrc.d/`
+bzw. `/etc/profile.d/`; der Uninstaller entfernt die Datei.
+
+Nicht übernommen (Bestandsaufnahme pihole 10.10.): `pi-cleanup` leert
+`/var/tmp` vollständig — dort liegen Snapshots und Prüfkopien; ein
+gleichzeitiger Lauf verlöre seine Arbeit. `safe-shutdown.sh` (`sd`)
+nennt die Dienste des einen Geräts fest. `pruefe_archiv.sh` trägt eine
+feste NAS-Adresse und war einmalig. Was ein Repo-spezifischer Befehl
+ist (`pihole-rollback`), steckt jetzt allgemein in uuo
+(`uuo --rollback <modul>`, U16).
 
 ### Regel U15 — Was ins Repo darf
 
@@ -483,6 +541,17 @@ Repo kopiert. Platzhalter wie `<dns-provider>` füllt der Nutzer.
 - `eigener-updater`: `UPDATE_BEFEHL`, `SICHERUNG_PFADE` (Verzeichnisse,
   die vor dem Update als Archiv gesichert werden). Gate entfällt, das
   macht der Updater; verglichen wird die Fassung vorher/nachher.
+- Befehle jedes Moduls aus der Vorlage (über `uuo --staende <modul>`
+  bzw. `uuo --rollback <modul> [stand]` erreichbar, wie früher
+  `pihole-rollback`): `--staende` listet die Sicherungen, neuester
+  zuerst; `--rollback [stand]` holt einen Stand zurück (Vorgabe: den
+  neuesten) und sichert vorher den aktuellen als
+  `<name>-vor-rollback.<stempel>`. Unbekannter Stand: rc 1, nichts
+  geändert. Ein Rollback während eines Laufs endet mit rc 75 (Sperre).
+- Neubezug erzwingen: `FORCE_UPDATE=1` bzw. `uuo --erzwingen <modul>`.
+  Der alte Schaltername des Bestands `FORCE_<NAME>=1` (z. B.
+  `FORCE_CADDY`) wirkt ebenso — ein Versionssprung bricht keinen
+  gewohnten Aufruf.
 - Einhängestellen, in der Konfiguration als Funktion definierbar:
   `vor_sicherung`, `vor_tausch`, `nach_tausch`, `zusatz_pruefung <neu>`.
   Ein rc ≠ 0 aus `vor_*` oder `zusatz_pruefung` bricht ab, Bestand
@@ -537,6 +606,8 @@ Was der Installer anlegt:
 | `/etc/cron.d/uuo` | aus `templates/uuo.cron.template` |
 | `/etc/bashrc.d/uuo-meldung.sh` bzw. `/etc/profile.d/` | Anzeige der Meldung (U7), mit dem tatsächlichen `UUO_STATE` |
 | `/etc/logrotate.d/uuo` | monatlich, 12 behalten (U6) |
+| `$UUO_TMP` | Arbeitsverzeichnis der Module, 0711 (U18) |
+| `/etc/bashrc.d/uuo-kurzbefehle.sh` bzw. `/etc/profile.d/` | Kurzbefehle, nur wo es sie nicht gibt (U19) |
 | `$UUO_STATE/` | gehört `UUO_BENUTZER`; darin `manifest` (was der Installer angelegt hat) und `logs/install-<stempel>.log` |
 
 - Eine Datei wird nur geschrieben, wenn sich ihr Inhalt ändert —
@@ -620,7 +691,8 @@ wird nicht erkannt.
 
 `install.sh --uninstall [--dry-run]`
 
-- entfernt: uuo-Programm, Cron/Timer, profile.d, logrotate-Regel,
+- entfernt: uuo-Programm, Cron/Timer, profile.d (Meldung und
+  Kurzbefehle), logrotate-Regel,
   Module mit `uuo-projekt: uuo`
 - entfernt außerdem: Pakete, die der Installer selbst nachinstalliert
   hat (laut Manifest; Entscheidung 02.10., gilt wie in woa-l)
@@ -661,7 +733,7 @@ aus `UUO_ZEITPLAN`.
 | `UUO_LOG_FILE` | `/mnt/dietpi_userdata/logs/dietpi_safe_sync.log` |
 | `UUO_BACKUP_DIR` | `/var/backups/manual_bins` |
 | `UUO_BACKUP_KEEP` | 5 |
-| `UUO_TMP` | `/var/tmp` (nicht `/tmp`: tmpfs, Ursache des headscale-Fehlers) |
+| `UUO_TMP` | `$UUO_STATE/tmp`, vom Installer mit 0711 angelegt (U18); nicht `/tmp`: tmpfs, Ursache des headscale-Fehlers. Bestehende Konfigurationen mit `/var/tmp` bleiben gültig |
 | `UUO_STATE` | `/var/lib/uuo` |
 | `UUO_LOCK` | `/tmp/updateroutine.lock` |
 | `UUO_ZEITPLAN` | `0 21 * * 5` (Fr 21:00) |

@@ -14,6 +14,11 @@
 #   uuo --liste                  erkannte Module zeigen, nichts ausfuehren
 #   uuo --freigeben              Pause nach gescheiterter Sicherung aufheben
 #   uuo --quittieren             offene Meldung als gelesen markieren
+#   uuo --erzwingen caddy        wie --nur, Modul bezieht neu auch bei gleicher
+#                                Fassung (FORCE_UPDATE=1 bzw. FORCE_<NAME>=1)
+#   uuo --staende caddy          gesicherte Staende eines Moduls zeigen
+#   uuo --rollback caddy [stand] Modul auf einen Stand zurueckholen (Vorgabe:
+#                                neuester); fragt das Modul selbst
 #   uuo --version
 #   MODULES="system caddy" uuo   wie --nur (Bestand)
 #
@@ -62,6 +67,7 @@ OHNE_SICHERUNG=0
 NUR_LISTE=0
 FREIGEBEN=0
 QUITTIEREN=0
+MODUL_BEFEHL=""; MODUL_ZIEL=""; MODUL_STAND=""; ERZWINGEN=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --trocken)         UUO_DRY_RUN=1 ;;
@@ -72,8 +78,15 @@ while [ $# -gt 0 ]; do
         --liste)           NUR_LISTE=1 ;;
         --freigeben)       FREIGEBEN=1 ;;
         --quittieren)      QUITTIEREN=1 ;;
+        --erzwingen)       shift; [ $# -gt 0 ] || { echo "uuo: --erzwingen braucht Module" >&2; exit 2; }
+                           NUR="$1"; ERZWINGEN=1 ;;
+        --staende|--rollback)
+                           MODUL_BEFEHL="$1"; shift
+                           [ $# -gt 0 ] && [ "${1#-}" = "$1" ] || { echo "uuo: ${MODUL_BEFEHL} braucht ein Modul" >&2; exit 2; }
+                           MODUL_ZIEL="$1"
+                           if [ "$MODUL_BEFEHL" = --rollback ] && [ -n "${2:-}" ] && [ "${2#-}" = "$2" ]; then MODUL_STAND="$2"; shift; fi ;;
         --version)         echo "uuo $(fassung)"; exit 0 ;;
-        -h|--help)         sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)         sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)                 echo "uuo: unbekanntes Argument: $1 (siehe --help)" >&2; exit 2 ;;
     esac
     shift
@@ -87,6 +100,7 @@ NUR="$(echo "$NUR" | tr ',' ' ')"
 # Bestandsmodule lesen die alten Namen, neue die UUO_-Namen (DESIGN §4).
 export UUO_HOME UUO_LOG_FILE UUO_BACKUP_DIR UUO_DRY_RUN UUO_TMP
 export LOG_FILE="$UUO_LOG_FILE" BACKUP_DIR="$UUO_BACKUP_DIR" DRY_RUN="$UUO_DRY_RUN"
+[ "$ERZWINGEN" = 1 ] && export FORCE_UPDATE=1
 
 if [ ! -r "${UUO_MODULE_DIR}/lib_common.sh" ]; then
     echo "uuo: Bibliothek fehlt: ${UUO_MODULE_DIR}/lib_common.sh" >&2
@@ -135,6 +149,25 @@ passt() {
     [ "$e" = "${M_NAME[$i]}" ] || [ "$e" = "${b%.sh}" ] || [ "$e" = "$(name_aus_datei "$b")" ]
 }
 
+# --- Befehle an ein Modul: Staende, Rollback ---------------------------------
+# uuo fragt das Modul selbst (Modulvorlage: --staende, --rollback [stand]).
+# Kennt ein Bestandsmodul den Befehl nicht, endet es mit rc 2 -- das wird
+# so gesagt und nicht als Rollback-Fehler gemeldet.
+if [ -n "$MODUL_BEFEHL" ]; then
+    treffer=""
+    for i in "${!M_DATEI[@]}"; do passt "$MODUL_ZIEL" "$i" && treffer="$i"; done
+    [ -n "$treffer" ] || { echo "uuo: Modul ${MODUL_ZIEL} nicht gefunden in ${UUO_MODULE_DIR}" >&2; exit 2; }
+    if [ "$MODUL_BEFEHL" = --rollback ]; then
+        exec 9>>"$UUO_LOCK" || { echo "uuo: Sperrdatei nicht schreibbar: $UUO_LOCK" >&2; exit 2; }
+        flock -n 9 || { echo "uuo: laeuft bereits (Sperre ${UUO_LOCK}) -- kein Rollback waehrend eines Laufs" >&2; exit 75; }
+        bash "${M_DATEI[$treffer]}" --rollback ${MODUL_STAND:+"$MODUL_STAND"}; rc=$?
+    else
+        bash "${M_DATEI[$treffer]}" --staende; rc=$?
+    fi
+    [ "$rc" = 2 ] && echo "uuo: ${M_DATEI[$treffer]##*/} kennt ${MODUL_BEFEHL} nicht (Bestandsmodul ohne Vorlage)" >&2
+    exit "$rc"
+fi
+
 if [ "$NUR_LISTE" = "1" ]; then
     for i in "${!M_DATEI[@]}"; do
         printf '%-28s %-14s fassung=%-8s projekt=%-8s %s\n' "${M_DATEI[$i]##*/}" "${M_NAME[$i]}" \
@@ -163,7 +196,7 @@ log "=== uuo $(fassung) gestartet ==="
 log "    Zeit:     $(date '+%Y-%m-%d %H:%M:%S %Z (%z)')"
 log "    Rechner:  $(hostname 2>/dev/null || echo unbekannt), ${distro:-Distribution unbekannt}, $(uname -m)"
 log "    Benutzer: $(id -un 2>/dev/null || echo unbekannt), Aufruf: ${aufruf}"
-log "    Optionen: trocken=${UUO_DRY_RUN} nur=${NUR:-alle} ohne-sicherung=${OHNE_SICHERUNG}"
+log "    Optionen: trocken=${UUO_DRY_RUN} nur=${NUR:-alle} ohne-sicherung=${OHNE_SICHERUNG} erzwingen=${ERZWINGEN}"
 [ "$UUO_DRY_RUN" = "1" ] && log "TROCKENLAUF -- es wird nichts veraendert"
 
 log "Erkannte Module (${#M_DATEI[@]}):"

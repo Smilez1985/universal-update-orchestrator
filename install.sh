@@ -95,7 +95,8 @@ UUO_HOME="${UUO_HOME%/}"
 UUO_STATE="${UUO_STATE:-/var/lib/uuo}"
 UUO_LOG_FILE="${UUO_LOG_FILE:-/mnt/dietpi_userdata/logs/dietpi_safe_sync.log}"
 UUO_BACKUP_DIR="${UUO_BACKUP_DIR:-/var/backups/manual_bins}"
-UUO_TMP="${UUO_TMP:-/var/tmp}"
+UUO_STATE_VORGABE="${UUO_STATE:-/var/lib/uuo}"
+UUO_TMP="${UUO_TMP:-${UUO_STATE_VORGABE%/}/tmp}"
 UUO_LOCK="${UUO_LOCK:-/tmp/updateroutine.lock}"
 UUO_ZEITPLAN="${UUO_ZEITPLAN:-0 21 * * 5}"
 if [ -z "${UUO_BENUTZER:-}" ]; then
@@ -197,7 +198,7 @@ command -v runuser >/dev/null 2>&1 || command -v su >/dev/null 2>&1 || fehlt+=" 
 [ -z "$fehlt" ] || { fehl "Werkzeuge fehlen:$fehlt -- nichts geaendert"; exit 2; }
 id "$UUO_BENUTZER" >/dev/null 2>&1 || { fehl "Benutzer $UUO_BENUTZER gibt es nicht -- nichts geaendert"; exit 2; }
 for f in uuo VERSION modules/lib_common.sh templates/uuo.cron.template templates/uuo-meldung.sh \
-         templates/uuo.conf.example templates/uuo.logrotate.template; do
+         templates/uuo.conf.example templates/uuo.logrotate.template templates/kurzbefehle.sh; do
     [ -s "$REPO/$f" ] || { fehl "Repo unvollstaendig: $f fehlt -- nichts geaendert"; exit 2; }
 done
 
@@ -259,7 +260,8 @@ if [ "$UNINSTALL" = 1 ]; then
     fi
     p "--- Programm, Cron, Anmeldung, logrotate"
     for z in "$H/uuo" "$H/VERSION" "$(R /usr/local/bin/uuo)" "$(R /etc/cron.d/uuo)" \
-             "$(R /etc/bashrc.d/uuo-meldung.sh)" "$(R /etc/profile.d/uuo-meldung.sh)" "$(R /etc/logrotate.d/uuo)"; do
+             "$(R /etc/bashrc.d/uuo-meldung.sh)" "$(R /etc/profile.d/uuo-meldung.sh)" "$(R /etc/logrotate.d/uuo)" \
+             "$(R /etc/bashrc.d/uuo-kurzbefehle.sh)" "$(R /etc/profile.d/uuo-kurzbefehle.sh)"; do
         loesche "$z"
     done
     for f in "$H"/templates/*; do [ -f "$f" ] && [ -f "$REPO/templates/${f##*/}" ] && loesche "$f"; done
@@ -303,7 +305,8 @@ zurueck() {  # Rueckweg aus vor-uuo-<stempel> (U12 Schritt 5)
     cp -p -- "$SICH/update_orchestrator.sh" "$ALTORCH.uuo-neu" && mv -f -- "$ALTORCH.uuo-neu" "$ALTORCH" || fehl "Orchestrator nicht zurueck"
     [ -f "$SICH/cron.dietpi-updateroutine" ] && cp -p -- "$SICH/cron.dietpi-updateroutine" "$(R /etc/cron.d/dietpi-updateroutine)"
     rm -f -- "$H/uuo" "$H/VERSION" "$(R /usr/local/bin/uuo)" "$(R /etc/cron.d/uuo)" \
-             "$(R /etc/bashrc.d/uuo-meldung.sh)" "$(R /etc/profile.d/uuo-meldung.sh)" "$(R /etc/logrotate.d/uuo)"
+             "$(R /etc/bashrc.d/uuo-meldung.sh)" "$(R /etc/profile.d/uuo-meldung.sh)" "$(R /etc/logrotate.d/uuo)" \
+             "$(R /etc/bashrc.d/uuo-kurzbefehle.sh)" "$(R /etc/profile.d/uuo-kurzbefehle.sh)"
     [ "$KONF_NEU" = 1 ] && rm -f -- "$KONF"
     for t in "$H"/templates/*; do [ -f "$t" ] && [ -f "$REPO/templates/${t##*/}" ] && rm -f -- "$t"; done
     rmdir -- "$H/templates" 2>/dev/null || true
@@ -555,6 +558,59 @@ ziel_einrichten || F=1
 if [ "$DRY" = 0 ]; then
     mkdir -p "$S" && { [ "$ICH_ROOT" = 0 ] || chown "$BES" "$S"; } || F=1
 fi
+
+# --- Arbeitsverzeichnis (U18) ------------------------------------------------
+# Rechte setzt der Installer, nicht das Modul im Lauf. Darin legen die Module
+# ihre Pruefkopien an; der Dienstbenutzer (caddy, headscale ...) muss bis zu
+# seiner Kopie durchkommen, auflisten darf er den Ordner nicht: 0711.
+# Gemessen 10.10.: ein Ordner mit 0700 darueber, und validate scheiterte als
+# "Konfiguration abgelehnt", obwohl nur der Weg zur Kopie fehlte.
+p "--- Arbeitsverzeichnis"
+T="$(R "$UUO_TMP")"
+# Rechte setzt der Installer nur auf einen Ordner, der uuo gehoert (unter
+# UUO_STATE). Zeigt UUO_TMP woandershin -- alte Konfig mit /var/tmp, oder ein
+# Ordner des Nutzers --, wird nichts veraendert: chmod 0711 auf /var/tmp
+# naehme allen anderen Programmen ihr Temp-Verzeichnis.
+case "${UUO_TMP%/}/" in
+    "${UUO_STATE%/}"/*) T_EIGEN=1 ;;
+    *) T_EIGEN=0 ;;
+esac
+if [ "$T_EIGEN" = 0 ]; then
+    if [ -d "$T" ]; then
+        m="$(stat -c %a "$T" 2>/dev/null)"
+        case "${m: -1}" in 1|3|5|7) p "    ${UUO_TMP} ($m) gehoert nicht uuo -- Rechte bleiben, durchlaufbar" ;;
+            *) warn "${UUO_TMP} ($m) ist fuer Dienstbenutzer nicht durchlaufbar -- Pruefkopien werden scheitern. UUO_TMP auf ${UUO_STATE%/}/tmp stellen" ;; esac
+    else
+        warn "UUO_TMP ${UUO_TMP} fehlt und gehoert nicht uuo -- nicht angelegt"
+    fi
+elif [ "$DRY" = 1 ]; then
+    p "    WUERDE anlegen bzw. setzen  ${UUO_TMP} (0711)"
+else
+    neu_t=0; [ -d "$T" ] || neu_t=1
+    # Eigentuemer ist der uuo-Benutzer: Module legen ihr Arbeitsverzeichnis
+    # ohne sudo an (mktemp als $UUO_BENUTZER), Pruefkopien mit sudo.
+    if mkdir -p -- "$T" && chmod 0711 "$T" && { [ "$ICH_ROOT" = 0 ] || chown "$BES" "$T"; }; then
+        [ "$neu_t" = 1 ] && merke verzeichnis "$UUO_TMP"
+        [ "$(stat -c %a "$T")" = 711 ] || { fehl "Arbeitsverzeichnis $UUO_TMP hat $(stat -c %a "$T") statt 711"; F=1; }
+        # Jeder Ordner darueber muss durchlaufbar sein, sonst hilft 0711 nichts.
+        d="$(dirname -- "$T")"
+        while [ -n "$d" ] && [ "$d" != / ] && [ "$d" != "${WURZEL:-/}" ] && [ "$d" != . ]; do
+            m="$(stat -c %a "$d" 2>/dev/null)"
+            case "${m: -1}" in 1|3|5|7) ;; *) warn "Ordner ${d#"$WURZEL"} ($m) ist fuer Dienstbenutzer nicht durchlaufbar -- Pruefkopien werden scheitern" ;; esac
+            d="$(dirname -- "$d")"
+        done
+        p "    ${UUO_TMP} 0711"
+    else
+        fehl "Arbeitsverzeichnis $UUO_TMP nicht anlegbar"; F=1
+    fi
+fi
+
+# --- Kurzbefehle (U19) -------------------------------------------------------
+# Nur, was es auf dem System noch nicht gibt. Ein vorhandener Befehl gleichen
+# Namens (Alias, Funktion, Programm) bleibt und wird gemeldet.
+p "--- Kurzbefehle"
+if [ -d "$(R /etc/bashrc.d)" ]; then kb="$(R /etc/bashrc.d/uuo-kurzbefehle.sh)"; else kb="$(R /etc/profile.d/uuo-kurzbefehle.sh)"; fi
+inhalt="$(cat -- "$REPO/templates/kurzbefehle.sh")" && lege_text "$kb" 0644 - kurzbefehle "$inhalt" || F=1
 
 # --- Cron, Anmeldung, logrotate --------------------------------------------
 p "--- Cron, Anmeldung, logrotate"

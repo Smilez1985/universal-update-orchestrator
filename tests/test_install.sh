@@ -135,5 +135,30 @@ printf '#!/bin/bash\n# uuo-modul:   system\n# uuo-fassung: 0.0.0\n# uuo-projekt:
 UUO_LOG_FILE="$D/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$PRUEFLING" --wurzel "$D" >"$D.out" 2>&1
 pruef "I10 Modul eines anderen Projekts bleibt" "$(wahr grep -qx '# uuo-projekt: woa-l' "$D/opt/uuo/modules/20-update_system.sh")"
 
+# --- I11: Arbeitsverzeichnis mit 0711, Konfig zeigt darauf -------------------
+pruef "I11 Arbeitsverzeichnis 0711"            "$([ "$(stat -c %a "$D/var/lib/uuo/tmp" 2>/dev/null)" = 711 ]; echo $?)"
+pruef "I11 Konfig: UUO_TMP = Arbeitsverzeichnis" "$(wahr grep -qx 'UUO_TMP="/var/lib/uuo/tmp"' "$D/etc/uuo/uuo.conf")"
+chmod 0700 "$D/var/lib/uuo/tmp"
+UUO_LOG_FILE="$D/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$PRUEFLING" --wurzel "$D" >"$D.out" 2>&1
+pruef "I11 zweiter Lauf setzt 0711 wieder"      "$([ "$(stat -c %a "$D/var/lib/uuo/tmp")" = 711 ]; echo $?)"
+
+# I11b: alte Konfig mit UUO_TMP=/var/tmp-artigem Fremdordner -> Rechte bleiben
+E="$W/e"; mkdir -p "$E/etc/cron.d" "$E/etc/profile.d" "$E/etc/uuo" "$E/fremdtmp"; chmod 1777 "$E/fremdtmp"
+printf 'UUO_TMP="/fremdtmp"\n' >"$E/etc/uuo/uuo.conf"
+UUO_LOG_FILE="$E/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$PRUEFLING" --wurzel "$E" --home /opt/uuo >"$E.out" 2>&1
+pruef "I11 fremder UUO_TMP (1777) bleibt unveraendert" "$([ "$(stat -c %a "$E/fremdtmp")" = 1777 ] && grep -q 'gehoert nicht uuo' "$E.out"; echo $?)"
+
+# --- I12: Kurzbefehle: cls nur, wo es ihn nicht gibt -------------------------
+k="$D/etc/profile.d/uuo-kurzbefehle.sh"
+pruef "I12 Kurzbefehle abgelegt"                "$([ -f "$k" ]; echo $?)"
+out="$(PATH="/usr/bin:/bin" bash -c "shopt -s expand_aliases; . '$k'; alias cls" 2>&1)"
+pruef "I12 cls -> clear, wenn es cls nicht gibt" "$(printf '%s' "$out" | grep -q "clear"; echo $?)"
+mkdir -p "$W/eigen"; printf '#!/bin/sh\necho eigen\n' >"$W/eigen/cls"; chmod +x "$W/eigen/cls"
+out="$(PATH="$W/eigen:/usr/bin:/bin" bash -c "shopt -s expand_aliases; . '$k'; alias cls 2>/dev/null; cls" 2>&1)"
+pruef "I12 vorhandenes cls bleibt unberuehrt"   "$([ "$out" = eigen ]; echo $?)"
+inst_d_un() { UUO_LOG_FILE="$D/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$PRUEFLING" --wurzel "$D" --uninstall >"$D.out" 2>&1; }
+inst_d_un
+pruef "I12 Uninstall entfernt die Kurzbefehle"  "$([ ! -e "$k" ]; echo $?)"
+
 echo "--- $ok ok, $rot rot"
 [ "$rot" = 0 ]

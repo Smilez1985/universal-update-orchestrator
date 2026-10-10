@@ -121,7 +121,10 @@ bash uuo                           # scharf
 Weitere Schalter: `--nur caddy,system` (die Sicherung läuft trotzdem
 zuerst), `--ohne-sicherung`, `--liste`, `--version`, `--freigeben`
 (hebt die Pause nach gescheiterter Sicherung auf, rc 10),
-`--quittieren` (Meldung beim Anmelden als gelesen markieren). Läuft uuo schon,
+`--quittieren` (Meldung beim Anmelden als gelesen markieren),
+`--erzwingen caddy` (Neubezug auch bei gleicher Fassung),
+`--staende caddy` und `--rollback caddy [stand]` (Sicherungen eines
+Moduls zeigen bzw. zurückholen). Läuft uuo schon,
 endet ein zweiter Aufruf mit rc 75.
 
 Tests: lokal `bash tests/betroffen.sh` (nur was die Änderung berührt; Gegenproben nur für neue oder geänderte Tests). Die ganze Suite `bash tests/alle.sh` läuft in der GitHub-CI.

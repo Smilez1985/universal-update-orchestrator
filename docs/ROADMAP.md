@@ -15,7 +15,7 @@ Nur Vorhaben, nach Priorität.
 - Melder für woa-l (liegt bei woa-l, `melder/50-woa-l.sh`)
 
 ## 5. Installer / Uninstaller
-- Trockenlauf und Übernahme einmal echt auf dem pihole
+- Trockenlauf und Übernahme einmal echt auf dem pihole (dabei Arbeitsverzeichnis 0711 und Prüfkopie als caddy echt messen)
 - Bezug über das höchste `vX.Y.Z`-Tag mit sha256 (Aufruf ohne geklontes Repo)
 
 ## 6. Zustand
@@ -30,5 +30,6 @@ Nur Vorhaben, nach Priorität.
 - Lieferform Container-Registry (vaultwarden holt das Binary aus dem Image) als eigene `QUELLE_ART` oder Einhängestelle
 
 ## 9. woa-l
+- Kurzbefehle (U19, `cls`) im woa-l-Installer übernehmen, nur wo es sie nicht gibt
 - woa-l-Installer ruft `install.sh` auf, baut `90-update_briefkasten.sh` aus der Vorlage und legt es mit seinem Melder ab
 - Briefkasten-Prüfer: DB-Pfad und Versionsleser reparieren

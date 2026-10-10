@@ -257,6 +257,26 @@ echo "$out" | grep -q 'PAUSIERT'; pruef "T24 Anmelde-Skript zeigt die Meldung" $
 out="$(UUO_STATE="$W/leer" bash -c ". '${HIER}/../templates/uuo-meldung.sh'")"
 [ -z "$out" ]; pruef "T24 ohne Meldung keine Ausgabe" $?
 
+# T25-T28 Befehle an ein Modul (--erzwingen, --staende, --rollback)
+aufbau t25
+attrappe 10-update_fullbackup.sh fullbackup 0 sicherung
+{ echo '#!/bin/bash'; echo '# uuo-modul:   caddy'; echo '# uuo-fassung: 1.0.0'; echo '# uuo-projekt: test'
+  echo "echo \"caddy args=[\$*] force=\${FORCE_UPDATE:-}\" >> \"$SPUR\""
+  echo '[ "${1:-}" = --kaputt ] && exit 2'; echo 'exit 0'; } >"$M/50-update_caddy.sh"; chmod 755 "$M/50-update_caddy.sh"
+attrappe 60-update_other.sh other 0
+lauf --erzwingen caddy
+[ "$(spur)" = "fullbackup caddy args=[] force=1" ]; pruef "T25 --erzwingen: Sicherung, dann nur das Modul mit FORCE_UPDATE=1" $? "spur='$(spur)'"
+: >"$SPUR"; lauf --staende caddy
+[ "$RC" = 0 ] && [ "$(spur)" = "caddy args=[--staende] force=" ]; pruef "T26 --staende fragt nur das Modul" $? "rc=$RC spur='$(spur)'"
+: >"$SPUR"; lauf --rollback caddy 20261010-120000
+[ "$RC" = 0 ] && [ "$(spur)" = "caddy args=[--rollback 20261010-120000] force=" ]; pruef "T27 --rollback <stand> an das Modul" $? "rc=$RC spur='$(spur)'"
+: >"$SPUR"; ( exec 9>>"$W/lock"; flock -n 9; lauf --rollback caddy; echo "$RC" >"$W/t27rc" )
+[ "$(cat "$W/t27rc")" = 75 ] && [ -z "$(spur)" ]; pruef "T27 --rollback waehrend eines Laufs: rc 75, nichts ausgefuehrt" $? "rc=$(cat "$W/t27rc")"
+: >"$SPUR"; lauf --staende gibtsnicht
+[ "$RC" = 2 ] && [ -z "$(spur)" ]; pruef "T28 unbekanntes Modul: rc 2" $? "rc=$RC"
+lauf --rollback
+[ "$RC" = 2 ]; pruef "T28 --rollback ohne Modul: rc 2" $? "rc=$RC"
+
 echo "---"
 echo "$ok ok, $rot rot"
 [ "$rot" -eq 0 ]

@@ -48,6 +48,11 @@ mut g12 "I10 Modul eines anderen Projekts" 'if [ "$vp" != uuo ]; then'  'if fals
 # Ohne die Zeile kaeme pishrink dazu; Schritt 5 erkennt dann ein Modul zu viel
 # und nimmt den Rueckweg -- rot wird deshalb die Uebernahme selbst.
 mut g13 "I2 Uebernahme rc 0"             'UUO_MITGELIEFERT="$neu_mitg"; fi'  ':; fi'
+mut g14 "I11 Arbeitsverzeichnis 0711"   'mkdir -p -- "$T" && chmod 0711 "$T"'  'mkdir -p -- "$T" && chmod 0700 "$T"'
+mut g15 "I11 Konfig: UUO_TMP"           'UUO_TMP="${UUO_TMP:-${UUO_STATE_VORGABE%/}/tmp}"'  'UUO_TMP="${UUO_TMP:-/var/tmp}"'
+mut g16 "I12 Kurzbefehle abgelegt"      'inhalt="$(cat -- "$REPO/templates/kurzbefehle.sh")" && lege_text "$kb"'  'false && lege_text "$kb"'
+mut g17 "I12 Uninstall entfernt die Kurzbefehle" '"$(R /etc/bashrc.d/uuo-kurzbefehle.sh)" "$(R /etc/profile.d/uuo-kurzbefehle.sh)"; do'  '; do'
+mut g18 "I11 fremder UUO_TMP"          '"${UUO_STATE%/}"/*) T_EIGEN=1 ;;'  '*) T_EIGEN=1 ;;'
 
 echo "--- $belegt belegt, $unbelegt unbelegt"
 [ "$unbelegt" = 0 ]

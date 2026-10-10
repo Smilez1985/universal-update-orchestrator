@@ -36,7 +36,8 @@ mut v2  "V2 keine neue Fassung" '[ "$CUR" = "$NEU" ]; then'                 'fal
 mut v3  "V3 Pruefung lehnt ab"  'if ausgabe="$(sudo -u "$ben" "${cmd[@]}" 2>&1)"; then'  'if true; then'
 mut v4  "V4 Pruefung mit {neu}" 'pa=("${PRUEF_ARGS[@]//\{neu\}/${PRUEF_DIR}/neu}")'      'pa=("${PRUEF_ARGS[@]}")'
 mut v5  "V5 Dienst tot"         'if [ -n "$DIENST" ] && ! service_healthy "$DIENST" 10; then'  'if false; then'
-mut v6  "V6 vor dem Sichern abgelehnt"    'if [ "$ver" != "$NEU" ]; then'             'if false; then'
+# Rot wird der Teil "kein stop": nach dem Tausch faengt die Fassungspruefung den Fehler sonst noch ab.
+mut v6  "V6 gesichert vor dem Laden"    'if [ "$ver" != "$NEU" ]; then'             'if false; then'
 mut v7  "V7 kein ELF"           'ist_elf "$NEW" || {'                       'true || {'
 mut v8  "V8 Trockenlauf"        '[ "$DRY_RUN" = "1" ] && { log_ok "TROCKENLAUF'  'false && { log_ok "TROCKENLAUF'
 mut v9  "V9 Quelle weg"         'log_warn "Release-API nicht lesbar (${GH_REPO}) -- Update verschoben, Bestand unveraendert"; exit 0;'  'log_err "Release-API nicht lesbar"; exit 1;'
@@ -45,6 +46,15 @@ mut v11 "V11 zusatz_pruefung"   'if ! zusatz_pruefung "$NEW"; then'          'if
 mut v12 "V12 nach_tausch"       'nach_tausch || rueckweg'                    'nach_tausch || true'
 mut v13 "V13 skript mit Syntaxfehler" 'ausgabe="$(bash -n "$NEW" 2>&1)" ||' 'ausgabe="" ||'
 mut v14 "V14 eigener-updater"   'elif [ -n "$BAK_TREE" ] && restore_tree "$BAK_TREE"; then'  'elif false; then'
+mut v15 "V15 sichern vor laden" 'vor_sicherung || { log_err "vor_sicherung gescheitert' 'log "Lade (Mutation: geladen vor dem Sichern)"; vor_sicherung || { log_err "vor_sicherung gescheitert'
+mut v16 "V16 Download weg"      'BAK="$(backup_file "$ZIEL" "$NAME")" ||'   'BAK="" ; true ||'
+mut v17 "V17 Pruefkopie mit Rechten" 'sudo chmod "$(stat -c %a "$ZIEL")" "${PRUEF_DIR}/neu" 2>/dev/null'  ':'
+mut v17b "V17 nicht ausfuehrbar" 'if ! sudo -u "$ben" test -x "${PRUEF_DIR}/neu"; then'  'if false; then'
+mut v18 "V18 FORCE_PROBE"       '[ "${!ALT_FORCE:-0}" = "1" ] && FORCE_UPDATE=1'  ':'
+mut v19 "V19 --staende"         'if [ -z "$liste" ]; then echo "${NAME}: keine Staende'  'liste=""; if [ -z "$liste" ]; then echo "${NAME}: keine Staende'
+mut v19b "V19 --rollback <stand>" 'restore_file "$BAK" "$ZIEL" "$DIENST" || exit 1 ;;'  ': ;;'
+mut v19c "V19 ... und sichert vorher" 'backup_file "$ZIEL" "${NAME}-vor-rollback" >/dev/null'  'true'
+mut v19d "V19 unbekannter Stand" '[ "$(stand_name "$f")" = "$STAND" ] && { echo "$f"; break; }'  'echo "$f"; break'
 
 echo "--- $belegt belegt, $unbelegt unbelegt"
 [ "$unbelegt" = 0 ]
