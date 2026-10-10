@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # uuo-modul:   pishrink
-# uuo-fassung: 0.0.2
+# uuo-fassung: 0.0.3
 # uuo-projekt: uuo
 # ---------------------------------------------------------------------------
 # Modul: pishrink -- haelt das Verkleinerungswerkzeug aktuell
@@ -98,7 +98,7 @@ fi
 log "        installiert: ${ALT}"
 
 # --- Herunterladen ---------------------------------------------------------
-TMPFILE="$(mktemp /var/tmp/pishrink-neu.XXXXXX)" || { log_err "kein Temporaerverzeichnis"; exit 1; }
+TMPFILE="$(mktemp "${UUO_TMP:-/var/tmp}/pishrink-neu.XXXXXX")" && [ -n "$TMPFILE" ] || { log_err "kein Temporaerverzeichnis in ${UUO_TMP:-/var/tmp}"; exit 1; }
 
 if [ "$DRY_RUN" = "1" ]; then
     if ! curl -fsSL --max-time 30 -o "$TMPFILE" "$PISHRINK_URL" 2>/dev/null; then

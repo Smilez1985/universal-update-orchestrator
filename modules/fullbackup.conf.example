@@ -60,7 +60,8 @@ FULL_KEEP="1"                      # das Vollimage wird ueberschrieben; nach
 # durchlaeuft -- ein Dateisystem anzulegen heisst, verstreut ueber die ganze
 # Datei zu schreiben, und dafuer ist SMB nicht gebaut.
 WORK_DIR="/var/backups/fullbackup"
-STAND_DATEI="${WORK_DIR}/.systemstand"   # Fingerabdruck des letzten Vollimages
+STAND_DATEI="${WORK_DIR}/.systemstand"
+# SNAP_BASIS="/var/tmp"   # Ort der Datenbank-Snapshots waehrend des Laufs (Platte, kein tmpfs)   # Fingerabdruck des letzten Vollimages
 
 IMG_NAME="pihole.img"
 IMG_SIZE_GB="10"                   # muss groesser sein als der belegte Platz

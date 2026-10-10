@@ -444,13 +444,50 @@ unberührt.
 uuo legt sie über `templates/kurzbefehle.sh` nach `/etc/bashrc.d/`
 bzw. `/etc/profile.d/`; der Uninstaller entfernt die Datei.
 
-Nicht übernommen (Bestandsaufnahme pihole 10.10.): `pi-cleanup` leert
-`/var/tmp` vollständig — dort liegen Snapshots und Prüfkopien; ein
-gleichzeitiger Lauf verlöre seine Arbeit. `safe-shutdown.sh` (`sd`)
-nennt die Dienste des einen Geräts fest. `pruefe_archiv.sh` trägt eine
-feste NAS-Adresse und war einmalig. Was ein Repo-spezifischer Befehl
-ist (`pihole-rollback`), steckt jetzt allgemein in uuo
-(`uuo --rollback <modul>`, U16).
+| `sd` | `uuo --herunterfahren` (U20) |
+
+Aus der Bestandsaufnahme pihole (10.10.) übernommen, mit Variablen
+statt fester Werte: `pi-cleanup` → `uuo --aufraeumen`,
+`safe-shutdown.sh` (`sd`) → `uuo --herunterfahren` (beide U20);
+`pihole-rollback` → `uuo --rollback <modul>` (U16). Nicht übernommen:
+`pruefe_archiv.sh` (einmalig, feste NAS-Adresse).
+
+### Regel U20 — Aufräumen und Herunterfahren: was fest war, wird Variable
+
+**Aufräumen weiß, was ein Lauf gerade braucht.** `/var/tmp` ist der
+richtige Ort für die Datenbank-Snapshots der Sicherung: Platte statt
+tmpfs, und nach der Übertragung aufs Ziel werden sie entfernt
+(`SNAP_BASIS`, Vorgabe `/var/tmp`). Dass `pi-cleanup` `/var/tmp`
+vollständig leerte, war deshalb fallabhängig: ohne Lauf richtig, mit
+Lauf zerstörerisch. `uuo --aufraeumen` entscheidet je Eintrag:
+
+- bleibt **immer**: das Arbeitsverzeichnis `UUO_TMP` (auch wenn es
+  in einem Temp-Ordner liegt), `systemd-private-*` (PrivateTmp der
+  Dienste; gemessen: caddy, vaultwarden, headscale, briefkasten haben
+  es), Sockets, Sperren, alles, worin ein Prozess eine Datei offen hat
+  oder steht, alles, dessen jüngster Inhalt jünger ist als
+  `UUO_AUFRAEUMEN_ALTER_MIN` (Vorgabe 60)
+- bleibt **während eines uuo-Laufs** (Sperre belegt): `uuo-*`, `uuo.*`,
+  `fullbackup-snap.*`. Ohne Lauf sind es Reste eines abgebrochenen
+  Laufs und gehen mit.
+- „Offen“ wird über `/proc/*/fd` und `cwd` ermittelt, zusätzlich über
+  Gerät:Inode. Gemessen: Unter PRoot kürzt der Link lange Pfade ab,
+  die Inode bleibt richtig. `fuser` stapelweise über `xargs` taugt
+  nicht — `xargs` meldet 123, sobald ein Teilaufruf nichts findet.
+- `uuo --aufraeumen` nimmt selbst die uuo-Sperre; läuft ein Update,
+  endet es mit rc 75 und tut nichts.
+- Was es tut, steht in `uuo.conf` (`UUO_AUFRAEUMEN_*`): Temp-Ordner,
+  Alter, Journal (`7d`, leer = aus), apt, rotierte Logs, Cache-Ordner.
+  **Shell-Verläufe löschen ist opt-in** (`UUO_AUFRAEUMEN_HISTORY=1`):
+  Der Verlauf ist oft das einzige Protokoll einer Handarbeit.
+
+**Herunterfahren nennt keine Dienste fest.** `uuo --herunterfahren
+[--neustart]` stoppt die Dienste aus `UUO_HERUNTERFAHREN_DIENSTE` in
+dieser Reihenfolge; leer = die laufenden aus
+`UUO_HERUNTERFAHREN_KANDIDATEN`. Nicht vorhandene oder gestoppte
+werden übersprungen. Während eines uuo-Laufs fährt es nicht herunter
+(rc 75) — ein Update, das mitten im Tausch abbricht, hinterlässt
+einen halben Stand; erzwingen nur mit `--trotzdem`.
 
 ### Regel U15 — Was ins Repo darf
 
@@ -608,6 +645,7 @@ Was der Installer anlegt:
 | `/etc/logrotate.d/uuo` | monatlich, 12 behalten (U6) |
 | `$UUO_TMP` | Arbeitsverzeichnis der Module, 0711 (U18) |
 | `/etc/bashrc.d/uuo-kurzbefehle.sh` bzw. `/etc/profile.d/` | Kurzbefehle, nur wo es sie nicht gibt (U19) |
+| `$UUO_HOME/templates/uuo-aufraeumen.sh`, `uuo-herunterfahren.sh` | Werkzeuge hinter `uuo --aufraeumen` / `--herunterfahren` (U20) |
 | `$UUO_STATE/` | gehört `UUO_BENUTZER`; darin `manifest` (was der Installer angelegt hat) und `logs/install-<stempel>.log` |
 
 - Eine Datei wird nur geschrieben, wenn sich ihr Inhalt ändert —

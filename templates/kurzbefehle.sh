@@ -5,6 +5,11 @@
 # Funktion oder Programm gleichen Namens bleiben unberuehrt).
 
 # cls -- Bildschirm leeren, wie unter Windows gewohnt
-if ! command -v cls >/dev/null 2>&1 && command -v clear >/dev/null 2>&1; then
+if ! command -v cls >/dev/null 2>&1 && ! alias cls >/dev/null 2>&1 && command -v clear >/dev/null 2>&1; then
     alias cls='clear'
+fi
+
+# sd -- Dienste geordnet stoppen und ausschalten (uuo --herunterfahren, U20)
+if ! command -v sd >/dev/null 2>&1 && ! alias sd >/dev/null 2>&1 && command -v uuo >/dev/null 2>&1; then
+    alias sd='sudo uuo --herunterfahren'
 fi

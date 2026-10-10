@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # uuo-modul:   fullbackup
-# uuo-fassung: 0.0.3
+# uuo-fassung: 0.0.4
 # uuo-projekt: uuo
 # uuo-rolle:   sicherung
 #
@@ -98,6 +98,10 @@ DATA_KEEP="${DATA_KEEP:-3}"
 FULL_KEEP="${FULL_KEEP:-1}"
 
 WORK_DIR="${WORK_DIR:-/var/backups/fullbackup}"
+# Datenbank-Snapshots: auf der Platte, nicht im tmpfs /tmp. Sie gehen nach
+# dem Lauf aufs Ziel und werden danach entfernt. uuo --aufraeumen laesst
+# fullbackup-snap.* stehen, solange ein uuo-Lauf die Sperre haelt (U20).
+SNAP_BASIS="${SNAP_BASIS:-${UUO_SNAP_BASIS:-/var/tmp}}"
 IMG_NAME="${IMG_NAME:-pihole.img}"
 IMG_SIZE_GB="${IMG_SIZE_GB:-10}"
 STAND_DATEI="${STAND_DATEI:-${WORK_DIR}/.systemstand}"
@@ -282,7 +286,7 @@ ziel_einhaengen() {
 # vom Vollimage. Deshalb einmal erzeugt und bis zum Ende aufgehoben.
 db_snapshots() {
     local db ziel name ok=0
-    SNAP_DIR="$(sudo mktemp -d /var/tmp/fullbackup-snap.XXXXXX)" || return 1
+    SNAP_DIR="$(sudo mktemp -d "${SNAP_BASIS%/}/fullbackup-snap.XXXXXX")" && [ -n "$SNAP_DIR" ] || return 1
     for db in "${WAL_DBS[@]}"; do
         sudo test -s "$db" || { log_warn "Datenbank fehlt, uebersprungen: $db"; continue; }
         name="$(echo "$db" | tr '/' '_')"
@@ -473,7 +477,7 @@ system_rsyncen() {
     log "        rsync root -- der erste Lauf dauert, danach nur noch Deltas"
     sudo nice -n 19 ionice -c3 rsync -aHAXx --delete --numeric-ids \
         --exclude="${WORK_DIR}" --exclude='/lost+found' --exclude='/var/swap' \
-        --exclude='/var/tmp/fullbackup-snap.*' --exclude="${BACKUP_ROOT}" --info=stats2 \
+        --exclude="${SNAP_BASIS%/}/fullbackup-snap.*" --exclude="${BACKUP_ROOT}" --info=stats2 \
         / "${IMG_MNT}/" 2>&1 | tail -5 | while read -r l; do log "          $l"; done
     rc="${PIPESTATUS[0]}"
     if [ "$rc" != "0" ] && [ "$rc" != "24" ]; then log_err "rsync root meldet rc=${rc}"; return 1; fi

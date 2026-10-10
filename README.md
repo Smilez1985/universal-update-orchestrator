@@ -121,7 +121,8 @@ More switches: `--nur caddy,system` (the backup still runs first),
 pause after a failed backup, rc 10), `--quittieren` (marks the login
 notice as read), `--erzwingen caddy` (fetch again even at the same version),
 `--staende caddy` and `--rollback caddy [stand]` (list or restore a
-module's backups). If uuo is already running, a
+module's backups), `--aufraeumen` (free space, keeps what a
+running job needs), `--herunterfahren [--neustart]` or `sd`. If uuo is already running, a
 second call exits with rc 75.
 
 Tests: locally `bash tests/betroffen.sh` (only what the change touches; counter-checks only for new or changed tests). The full suite `bash tests/alle.sh` runs in GitHub CI.

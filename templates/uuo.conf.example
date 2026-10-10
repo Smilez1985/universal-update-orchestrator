@@ -21,3 +21,20 @@ UUO_MITGELIEFERT="@UUO_MITGELIEFERT@"
 # Gescheiterte Sicherung: Wartezeit in Sekunden und Zahl der Versuche (U5).
 UUO_SICHERUNG_WARTEN_S=300
 UUO_SICHERUNG_VERSUCHE=3
+
+# --- uuo --aufraeumen (U20) -------------------------------------------------
+# Was ein uuo-Lauf gerade braucht, bleibt immer stehen (Snapshots, Pruef-
+# kopien, offene Dateien, PrivateTmp der Dienste) -- das ist nicht abschaltbar.
+#UUO_AUFRAEUMEN_TEMP="/tmp /var/tmp"
+#UUO_AUFRAEUMEN_ALTER_MIN=60
+#UUO_AUFRAEUMEN_JOURNAL="7d"            # leer = Journal nicht anfassen
+#UUO_AUFRAEUMEN_APT=1
+#UUO_AUFRAEUMEN_LOGS=1
+#UUO_AUFRAEUMEN_CACHE="/root/.cache"    # z. B. "/root/.cache /home/dietpi/.cache"
+#UUO_AUFRAEUMEN_HISTORY=0               # 1 = Shell-Verlaeufe loeschen (opt-in)
+
+# --- uuo --herunterfahren / sd (U20) ------------------------------------------
+# Reihenfolge, in der Dienste vor dem Ausschalten gestoppt werden. Leer =
+# alle laufenden aus UUO_HERUNTERFAHREN_KANDIDATEN, in deren Reihenfolge.
+#UUO_HERUNTERFAHREN_DIENSTE=""
+#UUO_HERUNTERFAHREN_KANDIDATEN="vaultwarden headscale tailscaled wg-quick@wg0 caddy briefkasten pihole-FTL unbound"

@@ -17,6 +17,8 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - `uuo --staende <modul>` und `uuo --rollback <modul> [stand]`: gesicherte Stände zeigen und zurückholen
 - `uuo --erzwingen <modul>`: Neubezug auch bei gleicher Fassung
 - Kurzbefehl `cls` (wie `clear`), nur wo es ihn noch nicht gibt
+- `uuo --aufraeumen`: Temp, Journal, apt, rotierte Logs und Cache leeren; was ein laufender Lauf braucht, bleibt stehen
+- `uuo --herunterfahren [--neustart]` und Kurzbefehl `sd`: Dienste in einstellbarer Reihenfolge stoppen, dann aus
 - Der Installer legt ein eigenes Arbeitsverzeichnis für die Module an
 - Design, Roadmap und Changelog als Blaupause
 - Orchestrator `uuo` und Bibliothek `modules/lib_common.sh` aus dem laufenden Bestand
@@ -48,6 +50,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Die Modulvorlage sichert vor dem Laden statt nach der Prüfung
 - Die Prüfkopie bekommt Eigentümer und Rechte des Originals; kann der Dienstbenutzer sie nicht ausführen, sagt die Meldung das
 - Alte Schalter wie `FORCE_CADDY=1` wirken in Modulen aus der Vorlage weiter
+- Ort der Datenbank-Snapshots der Sicherung einstellbar (`SNAP_BASIS`, Vorgabe weiter `/var/tmp`)
 - Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`
 - Der Cron-Eintrag sperrt nicht mehr selbst; die Sperre liegt allein in uuo
 - Eine bestehende Sicherungskonfiguration ohne `ZIEL_ART` gilt weiter als NAS-Ziel

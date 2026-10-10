@@ -65,5 +65,9 @@ if hat '^(templates/modul\.sh\.template|templates/beispiele/caddy\.conf\.example
     stufe Beispiel-caddy bash tests/test_beispiel_caddy.sh
     hat '^tests/(test_beispiel_caddy|gegenprobe_beispiel_caddy)\.sh$' && stufe Gegenprobe-Beispiel-caddy bash tests/gegenprobe_beispiel_caddy.sh
 fi
+if hat '^(templates/uuo-aufraeumen\.sh|templates/uuo-herunterfahren\.sh|templates/kurzbefehle\.sh|tests/test_aufraeumen\.sh|tests/gegenprobe_aufraeumen\.sh)$'; then
+    stufe Aufraeumen bash tests/test_aufraeumen.sh
+    hat '^tests/(test_aufraeumen|gegenprobe_aufraeumen)\.sh$' && stufe Gegenprobe-Aufraeumen bash tests/gegenprobe_aufraeumen.sh
+fi
 echo "--- $lief Stufe(n), $rot rot (ganze Suite: GitHub-CI)"
 exit "$rot"

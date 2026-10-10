@@ -277,6 +277,25 @@ lauf --erzwingen caddy
 lauf --rollback
 [ "$RC" = 2 ]; pruef "T28 --rollback ohne Modul: rc 2" $? "rc=$RC"
 
+# T29 --aufraeumen / --herunterfahren rufen das Werkzeug unter der Sperre
+aufbau t29
+mkdir -p "$W/templates"
+printf '#!/bin/bash\necho "auf args=[$*] unter=${UUO_AUFRAEUMEN_UNTER_SPERRE:-}" >>"%s"\n' "$SPUR" >"$W/templates/uuo-aufraeumen.sh"
+printf '#!/bin/bash\necho "her args=[$*]" >>"%s"\n' "$SPUR" >"$W/templates/uuo-herunterfahren.sh"
+# Schutz: alles, was ein echtes Werkzeug anfassen koennte, zeigt ins Leere
+mkdir -p "$W/leer"; export UUO_AUFRAEUMEN_TEMP="$W/leer" UUO_AUFRAEUMEN_CACHE="" UUO_AUFRAEUMEN_LOGS=0 \
+    UUO_AUFRAEUMEN_APT=0 UUO_AUFRAEUMEN_JOURNAL="" UUO_HERUNTERFAHREN_DIENSTE="nichts" UUO_HERUNTERFAHREN_KANDIDATEN="nichts"
+lauf --aufraeumen
+[ "$RC" = 0 ] && [ "$(spur)" = "auf args=[] unter=1" ]; pruef "T29 --aufraeumen ruft das Werkzeug" $? "rc=$RC spur='$(spur)'"
+: >"$SPUR"; lauf --herunterfahren --neustart --trocken
+[ "$(spur)" = "her args=[--neustart --trocken]" ]; pruef "T29 --herunterfahren --neustart --trocken" $? "spur='$(spur)'"
+: >"$SPUR"; ( exec 9>>"$W/lock"; flock -n 9; lauf --aufraeumen; echo "$RC" >"$W/t29rc" )
+[ "$(cat "$W/t29rc")" = 75 ] && [ -z "$(spur)" ]; pruef "T30 waehrend eines Laufs: rc 75, kein Aufraeumen" $? "rc=$(cat "$W/t29rc")"
+rm -f "$W/templates/uuo-aufraeumen.sh"; lauf --aufraeumen
+[ "$RC" = 2 ]; pruef "T30 Werkzeug fehlt: rc 2, kein Rueckfall auf ein anderes" $? "rc=$RC"
+unset UUO_AUFRAEUMEN_TEMP UUO_AUFRAEUMEN_CACHE UUO_AUFRAEUMEN_LOGS UUO_AUFRAEUMEN_APT UUO_AUFRAEUMEN_JOURNAL \
+    UUO_HERUNTERFAHREN_DIENSTE UUO_HERUNTERFAHREN_KANDIDATEN
+
 echo "---"
 echo "$ok ok, $rot rot"
 [ "$rot" -eq 0 ]

@@ -124,7 +124,8 @@ zuerst), `--ohne-sicherung`, `--liste`, `--version`, `--freigeben`
 `--quittieren` (Meldung beim Anmelden als gelesen markieren),
 `--erzwingen caddy` (Neubezug auch bei gleicher Fassung),
 `--staende caddy` und `--rollback caddy [stand]` (Sicherungen eines
-Moduls zeigen bzw. zurückholen). Läuft uuo schon,
+Moduls zeigen bzw. zurückholen), `--aufraeumen` (Platz schaffen, lässt
+stehen, was ein Lauf braucht), `--herunterfahren [--neustart]` bzw. `sd`. Läuft uuo schon,
 endet ein zweiter Aufruf mit rc 75.
 
 Tests: lokal `bash tests/betroffen.sh` (nur was die Änderung berührt; Gegenproben nur für neue oder geänderte Tests). Die ganze Suite `bash tests/alle.sh` läuft in der GitHub-CI.

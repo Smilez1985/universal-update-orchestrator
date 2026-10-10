@@ -54,7 +54,9 @@ mut m5 "T4 --nur mit Sicherung"    'WAHL+=("$i")
 mut m6 "T5 MODULES="               'NUR="$MODULES"'                           'NUR=""'
 mut m7 "T8 unbekanntes Modul"      'results+=("${e}: FEHLT")
             failed=$((failed + 1))' 'results+=("${e}: FEHLT")'
-mut m8 "T9 Sperre"                 'if ! flock -n 9; then'                    'if false; then'
+mut m8 "T9 Sperre"                 'if ! flock -n 9; then
+    echo "$(date'  'if false; then
+    echo "$(date'
 mut m9 "T7 Auswahl ueber Dateinamen" '|| [ "$e" = "${b%.sh}" ]'              ''
 mut m10 "T11 warten/reparieren"    'bash "$datei" --reparieren;'              ': ;'
 mut m11 "T12 genau UUO_SICHERUNG_VERSUCHE" '[ "$versuch" -lt "$UUO_SICHERUNG_VERSUCHE" ]' '[ "$versuch" -le "$UUO_SICHERUNG_VERSUCHE" ]'
@@ -80,6 +82,11 @@ mut m26 "T26 --staende"            'bash "${M_DATEI[$treffer]}" --staende; rc=$?
 mut m27 "T27 --rollback <stand>"   '--rollback ${MODUL_STAND:+"$MODUL_STAND"}; rc=$?'  '--rollback; rc=$?'
 mut m27b "T27 --rollback waehrend" 'flock -n 9 || { echo "uuo: laeuft bereits (Sperre ${UUO_LOCK}) -- kein Rollback'  'true || { echo "uuo: laeuft bereits (Sperre ${UUO_LOCK}) -- kein Rollback'
 mut m28 "T28 unbekanntes Modul"    '[ -n "$treffer" ] || { echo "uuo: Modul ${MODUL_ZIEL} nicht gefunden'  'treffer=0; [ -n "$treffer" ] || { echo "uuo: Modul ${MODUL_ZIEL} nicht gefunden'
+mut m29 "T29 --aufraeumen"         'bash "$wz" "${WERKZEUG_ARGS[@]}"; exit $?'  'exit 0'
+mut m29b "T29 --herunterfahren"    '--neustart|--trotzdem) WERKZEUG_ARGS+=("$1") ;;'  '--neustart|--trotzdem) ;;'
+mut m30 "T30 waehrend eines Laufs" 'echo "uuo: ein Lauf ist aktiv (Sperre ${UUO_LOCK}) -- ${WERKZEUG%.sh} spaeter erneut" >&2
+        exit 75'  ':'
+mut m30b "T30 Werkzeug fehlt"      '[ -r "$wz" ] || wz=""'  ':'
 
 echo "---"
 echo "$belegt belegt, $unbelegt unbelegt"

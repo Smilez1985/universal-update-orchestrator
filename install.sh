@@ -198,7 +198,8 @@ command -v runuser >/dev/null 2>&1 || command -v su >/dev/null 2>&1 || fehlt+=" 
 [ -z "$fehlt" ] || { fehl "Werkzeuge fehlen:$fehlt -- nichts geaendert"; exit 2; }
 id "$UUO_BENUTZER" >/dev/null 2>&1 || { fehl "Benutzer $UUO_BENUTZER gibt es nicht -- nichts geaendert"; exit 2; }
 for f in uuo VERSION modules/lib_common.sh templates/uuo.cron.template templates/uuo-meldung.sh \
-         templates/uuo.conf.example templates/uuo.logrotate.template templates/kurzbefehle.sh; do
+         templates/uuo.conf.example templates/uuo.logrotate.template templates/kurzbefehle.sh \
+         templates/uuo-aufraeumen.sh templates/uuo-herunterfahren.sh; do
     [ -s "$REPO/$f" ] || { fehl "Repo unvollstaendig: $f fehlt -- nichts geaendert"; exit 2; }
 done
 
