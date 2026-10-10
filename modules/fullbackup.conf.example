@@ -15,7 +15,18 @@
 # eigenen Netzes.
 # ---------------------------------------------------------------------------
 
-# --- Ziel ------------------------------------------------------------------
+# --- Ziel (DESIGN U17) -----------------------------------------------------
+# Normalerweise schreibt install.sh diesen Teil (Abfrage bzw. --ziel).
+#   smb    NAS-Freigabe: NAS_HOST, NAS_SHARE, NAS_CRED
+#   usb    Datentraeger: ZIEL_UUID (lsblk -o NAME,UUID), ZIEL_MNT
+#   lokal  Verzeichnis:  ZIEL_VERZ -- auf dem Systemdatentraeger kein Schutz
+#          gegen dessen Ausfall
+ZIEL_ART="smb"
+# ZIEL_UUID="<uuid>"
+# ZIEL_MNT="/mnt/uuo-ziel"
+# ZIEL_VERZ="/mnt/<platte>"
+
+# --- Ziel smb --------------------------------------------------------------
 NAS_HOST="192.0.2.10"              # IP oder Name des NAS
 NAS_SHARE="<freigabe>"             # Freigabename, ohne Schraegstriche
 NAS_VERS="3.0"                     # SMB-Protokollversion
@@ -31,7 +42,7 @@ NAS_MNT="/mnt/nas_backup"          # Einhaengepunkt, nur waehrend des Laufs bele
 NAS_CRED="/etc/backup/nas.cred"
 
 # --- Ablage auf dem NAS ----------------------------------------------------
-BACKUP_ROOT="${NAS_MNT}/<sicherungsordner>"
+BACKUP_ROOT="${NAS_MNT}/<sicherungsordner>"  # usb: ${ZIEL_MNT}/..., lokal: ${ZIEL_VERZ}/...
 DATA_DIR="${BACKUP_ROOT}/Data"     # woechentlicher Datenstand (.tgz)
 FULL_DIR="${BACKUP_ROOT}/full"     # ungeschrumpftes Vollimage
 

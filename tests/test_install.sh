@@ -128,7 +128,7 @@ pruef "I8 falsch erkannt -> rc 1 und Rueckweg"  "$([ $rc = 1 ] && grep -q 'Rueck
 D="$W/d"; mkdir -p "$D/etc/cron.d" "$D/etc/profile.d"
 UUO_LOG_FILE="$D/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$PRUEFLING" --wurzel "$D" --home /opt/uuo >"$D.out" 2>&1; rc=$?
 pruef "I9 frisch: rc 0, drei Module, profile.d" "$([ $rc = 0 ] && [ "$(ls "$D/opt/uuo/modules" | grep -c '^[0-9][0-9]-')" = 3 ] \
-      && [ -f "$D/etc/profile.d/uuo-meldung.sh" ] && grep -q 'fullbackup.conf fehlt' "$D.out"; echo $?)"
+      && [ -f "$D/etc/profile.d/uuo-meldung.sh" ] && grep -q 'Kein Sicherungsziel gewaehlt' "$D.out"; echo $?)"
 
 # --- I10: fremdes Modul gleichen Namens bleibt ------------------------------
 printf '#!/bin/bash\n# uuo-modul:   system\n# uuo-fassung: 0.0.0\n# uuo-projekt: woa-l\necho\n' >"$D/opt/uuo/modules/20-update_system.sh"

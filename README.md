@@ -86,6 +86,28 @@ detects exactly the same modules. Otherwise it rolls back.
 Log: `/var/lib/uuo/logs/install-<time>.log`. An existing
 `/etc/uuo/uuo.conf` is left untouched.
 
+### Backup target
+
+Not everyone has a NAS. On a terminal the installer asks where to back up
+to and checks the target before writing anything (writes and reads a probe
+file):
+
+| Target | Settings without a terminal |
+|---|---|
+| `smb` (NAS) | `UUO_ZIEL_HOST`, `UUO_ZIEL_FREIGABE`, `UUO_ZIEL_CRED` (credentials file, 0600) |
+| `usb` (drive) | `UUO_ZIEL_UUID` (`lsblk -o NAME,UUID`) |
+| `lokal` (directory) | `UUO_ZIEL_VERZ` |
+
+```sh
+sudo UUO_ZIEL_UUID=<uuid> bash install.sh --ziel usb
+sudo bash install.sh --ziel-neu     # choose a new target, the old config is saved
+```
+
+A target is never guessed: without one the installer sets none up, and uuo
+pauses updates until one is chosen. A directory on the system's own SD card
+works but does not protect against that card failing. The PC part (`pc/`)
+only works with a NAS.
+
 ## Usage
 
 ```sh

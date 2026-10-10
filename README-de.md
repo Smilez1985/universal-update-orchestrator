@@ -88,6 +88,28 @@ dass uuo genau dieselben Module erkennt. Sonst geht er den Rückweg.
 Protokoll: `/var/lib/uuo/logs/install-<zeit>.log`. Eine vorhandene
 `/etc/uuo/uuo.conf` bleibt unverändert.
 
+### Sicherungsziel
+
+Nicht jeder hat ein NAS. Der Installer fragt am Terminal, wohin gesichert
+wird, und prüft das Ziel, bevor er etwas einträgt (Probedatei schreiben
+und lesen):
+
+| Ziel | Angaben ohne Terminal |
+|---|---|
+| `smb` (NAS) | `UUO_ZIEL_HOST`, `UUO_ZIEL_FREIGABE`, `UUO_ZIEL_CRED` (Zugangsdatei, 0600) |
+| `usb` (Datenträger) | `UUO_ZIEL_UUID` (`lsblk -o NAME,UUID`) |
+| `lokal` (Verzeichnis) | `UUO_ZIEL_VERZ` |
+
+```sh
+sudo UUO_ZIEL_UUID=<uuid> bash install.sh --ziel usb
+sudo bash install.sh --ziel-neu     # Ziel neu wählen, die alte Konfiguration wird gesichert
+```
+
+Ein Ziel wird nie geraten: Ohne Angabe richtet der Installer keines ein,
+und uuo pausiert die Updates, bis eines gewählt ist. Ein Verzeichnis auf
+der SD-Karte des Systems geht, schützt aber nicht gegen den Ausfall der
+Karte. Das PC-Teil (`pc/`) arbeitet nur mit einem NAS.
+
 ## Aufruf
 
 ```sh

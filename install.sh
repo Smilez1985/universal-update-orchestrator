@@ -2,7 +2,8 @@
 # install.sh -- Installer und Uninstaller von uuo (DESIGN §9, U11-U13)
 #
 # Aufruf:
-#   install.sh [--dry-run] [--home DIR] [--conf DATEI]
+#   install.sh [--dry-run] [--home DIR] [--conf DATEI] [--ziel smb|usb|lokal]
+#   install.sh --ziel-neu [--ziel ...]   Sicherungsziel neu waehlen (U17)
 #   install.sh --uninstall [--bestand-zurueck] [--dry-run]
 #   install.sh --wurzel DIR ...   alle Systempfade unter DIR (fuer Tests)
 #
@@ -12,6 +13,15 @@
 #
 # Exitcodes: 0 fertig, 1 gescheitert (bei der Uebernahme: Rueckweg gelaufen),
 #            2 Aufruf- oder Umgebungsfehler, nichts geaendert.
+#
+# Sicherungsziel (DESIGN U17), nur wenn /etc/backup/fullbackup.conf fehlt
+# oder mit --ziel-neu. Am Terminal wird gefragt; sonst kommen die Angaben
+# aus der Umgebung. Es gibt keine Vorgabe fuer das Ziel.
+#   smb:   UUO_ZIEL_HOST, UUO_ZIEL_FREIGABE, UUO_ZIEL_CRED (vorhandene
+#          Zugangsdatei, 0600). Das Passwort nie ueber die Umgebung.
+#   usb:   UUO_ZIEL_UUID (Dateisystem-UUID, lsblk -o NAME,UUID)
+#   lokal: UUO_ZIEL_VERZ (vorhandenes Verzeichnis)
+#   wahlweise UUO_ZIEL_ORDNER (Ordner im Ziel, Vorgabe uuo-sicherung)
 
 set -uo pipefail
 shopt -u patsub_replacement 2>/dev/null || true   # '&' im Ersatztext woertlich
@@ -20,7 +30,7 @@ REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 STEMPEL="$(date '+%Y%m%d-%H%M%S')"
 
 # --- Argumente -------------------------------------------------------------
-DRY=0; UNINSTALL=0; ZURUECK=0; WURZEL=""; ARG_HOME=""; ARG_CONF=""
+DRY=0; UNINSTALL=0; ZURUECK=0; WURZEL=""; ARG_HOME=""; ARG_CONF=""; ARG_ZIEL=""; ZIEL_NEU=0; ZIEL_FRAGEN=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run)          DRY=1 ;;
@@ -31,6 +41,10 @@ while [ $# -gt 0 ]; do
         --conf)             shift; ARG_CONF="${1:-}" ;;
         --conf=*)           ARG_CONF="${1#--conf=}" ;;
         --wurzel)           shift; WURZEL="${1:-}" ;;
+        --ziel)             shift; ARG_ZIEL="${1:-}" ;;
+        --ziel=*)           ARG_ZIEL="${1#--ziel=}" ;;
+        --ziel-neu)         ZIEL_NEU=1 ;;
+        --ziel-fragen)      ZIEL_FRAGEN=1 ;;   # fragen, auch ohne Terminal (Tests)
         --wurzel=*)         WURZEL="${1#--wurzel=}" ;;
         -h|--help)          sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)                  echo "install.sh: unbekanntes Argument: $1" >&2; exit 2 ;;
@@ -40,6 +54,7 @@ done
 [ -n "$WURZEL" ] && WURZEL="${WURZEL%/}"
 [ "$ZURUECK" = 1 ] && [ "$UNINSTALL" = 0 ] && { echo "install.sh: --bestand-zurueck nur mit --uninstall" >&2; exit 2; }
 [ -z "$ARG_CONF" ] || [ -r "$ARG_CONF" ] || { echo "install.sh: --conf nicht lesbar: $ARG_CONF" >&2; exit 2; }
+case "$ARG_ZIEL" in ""|smb|usb|lokal) ;; *) echo "install.sh: --ziel smb, usb oder lokal, nicht: $ARG_ZIEL" >&2; exit 2 ;; esac
 R() { printf '%s%s' "$WURZEL" "$1"; }   # Systempfad, ggf. unter --wurzel
 
 # --- Protokoll -------------------------------------------------------------
@@ -412,6 +427,121 @@ for m in $UUO_MITGELIEFERT; do
 done
 [ "$F" = 0 ] || { [ "$MIGRATION" = 1 ] && [ "$DRY" = 0 ] && zurueck "Dateien nicht geschrieben"; fehl "Dateien nicht geschrieben"; exit 1; }
 
+# --- Sicherungsziel (DESIGN U17) -------------------------------------------
+# frage <variable> <text>: liest eine Zeile vom Terminal (bzw. stdin bei
+# --ziel-fragen). Leere Antwort = leer.
+frage() { local a=""; printf '%s: ' "$2" >&2; IFS= read -r a || a=""; printf -v "$1" '%s' "$a"; }
+ziel_konf_text() {  # stdout: Inhalt der fullbackup.conf fuer das gewaehlte Ziel
+    local ordner="${UUO_ZIEL_ORDNER:-uuo-sicherung}"
+    printf '%s\n' "# fullbackup.conf -- angelegt von install.sh $(head -n1 "$REPO/VERSION") am ${STEMPEL}" \
+        "# Sicherungsziel (DESIGN U17). Neu waehlen: install.sh --ziel-neu" \
+        "# Weitere Werte (Historie, Arbeitsverzeichnis, Quelle): siehe" \
+        "# $UUO_HOME/modules/fullbackup.conf.example" "ZIEL_ART=\"$Z_ART\""
+    case "$Z_ART" in
+        smb)   printf '%s\n' "NAS_HOST=\"$Z_HOST\"" "NAS_SHARE=\"$Z_FREIGABE\"" "NAS_CRED=\"$Z_CRED\"" \
+                   "NAS_MNT=\"/mnt/uuo-ziel\"" "BACKUP_ROOT=\"/mnt/uuo-ziel/${ordner}\"" ;;
+        usb)   printf '%s\n' "ZIEL_UUID=\"$Z_UUID\"" "ZIEL_MNT=\"/mnt/uuo-ziel\"" "BACKUP_ROOT=\"/mnt/uuo-ziel/${ordner}\"" ;;
+        lokal) printf '%s\n' "ZIEL_VERZ=\"$Z_VERZ\"" "BACKUP_ROOT=\"${Z_VERZ%/}/${ordner}\"" ;;
+    esac
+}
+tmpdatei() {  # tmpdatei <praefix> -> Pfad einer leeren, vorhandenen Datei
+    local d f
+    for d in "${TMPDIR:-}" /tmp /var/tmp; do
+        [ -n "$d" ] && [ -d "$d" ] && [ -w "$d" ] || continue
+        f="$(mktemp "$d/$1.XXXXXX" 2>/dev/null)" && [ -n "$f" ] && [ -f "$f" ] && { printf '%s' "$f"; return 0; }
+    done
+    return 1
+}
+ziel_einrichten() {
+    ist_mitgeliefert fullbackup || return 0
+    local fbk fbm t tl rc fragen=0 pw=""
+    fbk="$(R /etc/backup/fullbackup.conf)"
+    fbm="$REPO/modules/10-update_fullbackup.sh"
+    p "--- Sicherungsziel"
+    if [ -e "$fbk" ] && [ "$ZIEL_NEU" = 0 ]; then
+        p "    vorhanden, bleibt unveraendert  ${fbk#"$WURZEL"} (neu waehlen: --ziel-neu)"
+        return 0
+    fi
+    if [ -n "$ZIEL_FRAGEN" ] || { [ -t 0 ] && [ -z "$ARG_ZIEL" ]; }; then fragen=1; fi
+    Z_ART="$ARG_ZIEL"; Z_HOST="${UUO_ZIEL_HOST:-}"; Z_FREIGABE="${UUO_ZIEL_FREIGABE:-}"
+    Z_CRED="${UUO_ZIEL_CRED:-}"; Z_UUID="${UUO_ZIEL_UUID:-}"; Z_VERZ="${UUO_ZIEL_VERZ:-}"
+    if [ "$fragen" = 1 ]; then
+        [ -n "$Z_ART" ] || frage Z_ART "Wohin wird gesichert? smb (NAS), usb (Datentraeger) oder lokal (Verzeichnis)"
+        case "$Z_ART" in
+            smb)
+                [ -n "$Z_HOST" ]     || frage Z_HOST "Adresse des NAS (IP oder Name)"
+                [ -n "$Z_FREIGABE" ] || frage Z_FREIGABE "Freigabe (ohne Schraegstriche)"
+                if [ -z "$Z_CRED" ]; then
+                    local nb=""
+                    frage nb "Benutzer auf dem NAS"
+                    printf 'Passwort (wird nicht angezeigt): ' >&2; IFS= read -rs pw || pw=""; echo >&2
+                    [ -n "$nb" ] && [ -n "$pw" ] || { fehl "Ziel smb: Benutzer und Passwort noetig -- nichts geschrieben"; return 1; }
+                    Z_CRED=/etc/backup/nas.cred; Z_CRED_NEU="username=${nb}"$'\n'"password=${pw}"; pw=""
+                fi ;;
+            usb)
+                if [ -z "$Z_UUID" ]; then
+                    echo "Datentraeger (ohne den des Systems):" >&2
+                    lsblk -rno NAME,SIZE,FSTYPE,UUID,LABEL,PKNAME 2>/dev/null \
+                        | awk -v s="$(findmnt -n -o SOURCE / 2>/dev/null | sed 's#.*/##')" '$4!="" && $1!=s && $6!=s {print "  "$0}' >&2
+                    frage Z_UUID "UUID des Datentraegers"
+                fi ;;
+            lokal)
+                [ -n "$Z_VERZ" ] || frage Z_VERZ "Verzeichnis (muss vorhanden sein)" ;;
+        esac
+    fi
+    case "$Z_ART" in
+        smb)   [ -n "$Z_HOST" ] && [ -n "$Z_FREIGABE" ] && [ -n "$Z_CRED" ] \
+                   || { fehl "Ziel smb: UUO_ZIEL_HOST, UUO_ZIEL_FREIGABE und UUO_ZIEL_CRED noetig -- nichts geschrieben"; return 1; } ;;
+        usb)   [ -n "$Z_UUID" ] || { fehl "Ziel usb: UUO_ZIEL_UUID noetig -- nichts geschrieben"; return 1; } ;;
+        lokal) [ -n "$Z_VERZ" ] || { fehl "Ziel lokal: UUO_ZIEL_VERZ noetig -- nichts geschrieben"; return 1; } ;;
+        "")    warn "Kein Sicherungsziel gewaehlt: Die Sicherung hat kein Ziel, uuo pausiert beim ersten Lauf (U5). Waehlen: install.sh --ziel-neu --ziel smb|usb|lokal"
+               return 0 ;;
+        *)     fehl "Ziel unbekannt: $Z_ART (smb, usb oder lokal) -- nichts geschrieben"; return 1 ;;
+    esac
+    case "${UUO_ZIEL_ORDNER:-uuo-sicherung}" in */*|.*|"") fehl "UUO_ZIEL_ORDNER: ein Ordnername ohne / -- nichts geschrieben"; return 1 ;; esac
+    [ "$Z_ART" != smb ] && ist_mitgeliefert pishrink \
+        && warn "Ziel ${Z_ART}: Das PC-Teil (pc/) liest die Abbilder von einer Freigabe und bleibt ungenutzt (U17)"
+    if [ "$DRY" = 1 ]; then
+        p "    WUERDE anlegen  ${fbk#"$WURZEL"} (ZIEL_ART=${Z_ART}), Ziel vorher pruefen"
+        return 0
+    fi
+    # Zugangsdatei zuerst (die Pruefung braucht sie), 0600 root:root
+    if [ -n "${Z_CRED_NEU:-}" ]; then
+        tl="$(R "$Z_CRED")"
+        mkdir -p "$(dirname -- "$tl")" && ( umask 077; printf '%s\n' "$Z_CRED_NEU" >"$tl.uuo-neu" ) \
+            && { [ "$ICH_ROOT" = 0 ] || chown root:root "$tl.uuo-neu"; } && chmod 0600 "$tl.uuo-neu" \
+            && mv -f "$tl.uuo-neu" "$tl" || { rm -f "$tl.uuo-neu"; Z_CRED_NEU=""; fehl "Zugangsdatei nicht schreibbar"; return 1; }
+        Z_CRED_NEU=""
+        Z_CRED="$tl"
+        p "    Zugangsdatei geschrieben (0600)  ${tl#"$WURZEL"}"
+    fi
+    t="$(tmpdatei uuo-ziel)" || { fehl "keine temporaere Datei anlegbar -- nichts geschrieben"; return 1; }
+    ziel_konf_text >"$t"
+    grep -q '^ZIEL_ART=' "$t" || { rm -f "$t"; fehl "Konfiguration fuer das Ziel leer -- nichts geschrieben"; return 1; }
+    # Pruefen mit dem Sicherungsmodul selbst (--reparieren: erreichbar,
+    # eingehaengt, Probedatei geschrieben und gelesen), nicht nachgebaut.
+    tl="$(tmpdatei uuo-ziel-log)" || { rm -f "$t"; fehl "keine temporaere Datei fuer das Pruefprotokoll -- nichts geschrieben"; return 1; }
+    FULLBACKUP_CONF="$t" LOG_FILE="$tl" UPDATEROUTINE_LOG_WIRED=1 DRY_RUN=0 \
+        BACKUP_DIR="$(dirname -- "$tl")" bash "$fbm" --reparieren </dev/null >>"$tl" 2>&1
+    rc=$?
+    while IFS= read -r z; do p "    | ${z#*\] }"; done <"$tl"
+    if [ "$rc" = 0 ] && ! grep -q 'Probedatei geschrieben/gelesen' "$tl"; then
+        rc=99; fehl "Pruefung meldete rc 0 ohne Probedatei -- nicht als geprueft gewertet"
+    fi
+    rm -f "$tl"
+    if [ "$rc" != 0 ]; then
+        rm -f "$t"; fehl "Ziel ${Z_ART} nicht nutzbar (Pruefung rc ${rc}) -- Konfiguration nicht geschrieben"; return 1
+    fi
+    if [ -e "$fbk" ]; then
+        cp -p -- "$fbk" "${fbk}.vor-${STEMPEL}" || { rm -f "$t"; fehl "alte Konfiguration nicht sicherbar"; return 1; }
+        p "    alte Konfiguration gesichert  ${fbk#"$WURZEL"}.vor-${STEMPEL}"
+    fi
+    lege "$fbk" "$t" 0640 "root:$GRUPPE" ziel-konf; rc=$?
+    rm -f "$t"
+    [ "$rc" = 0 ] && p "    Ziel ${Z_ART} geprueft und eingetragen"
+    return "$rc"
+}
+
 # --- Konfiguration ---------------------------------------------------------
 p "--- Konfiguration"
 if [ -f "$KONF" ]; then
@@ -421,9 +551,7 @@ else
     inhalt="$(fuellen "$REPO/templates/uuo.conf.example")" || { fehl "Konfig-Vorlage"; exit 1; }
     lege_text "$KONF" 0644 - konf "$inhalt" || F=1
 fi
-if ist_mitgeliefert fullbackup && [ ! -r "$(R /etc/backup/fullbackup.conf)" ]; then
-    warn "/etc/backup/fullbackup.conf fehlt: Die Sicherung hat kein Ziel, uuo pausiert beim ersten Lauf (U5). Vorlage: $UUO_HOME/modules/fullbackup.conf.example"
-fi
+ziel_einrichten || F=1
 if [ "$DRY" = 0 ]; then
     mkdir -p "$S" && { [ "$ICH_ROOT" = 0 ] || chown "$BES" "$S"; } || F=1
 fi

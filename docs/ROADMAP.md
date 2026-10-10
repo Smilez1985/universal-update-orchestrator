@@ -9,8 +9,7 @@ Nur Vorhaben, nach Priorität.
 
 ## 3. Sicherung als Sperre
 - Lauf mit gescheiterter Sicherung einmal echt auf dem Gerät auslösen (NAS kurz weg)
-- Sicherungsziel wählbar: `ZIEL_ART` smb, usb, lokal in fullbackup (U17)
-- Installer fragt das Ziel ab (Terminal) bzw. nimmt es als Option, prüft es vor dem Schreiben, `--ziel-neu`
+- Sicherungsziel usb und lokal einmal echt auf dem Gerät (USB-Platte, SD-Karte)
 
 ## 4. Meldung
 - Melder für woa-l (liegt bei woa-l, `melder/50-woa-l.sh`)

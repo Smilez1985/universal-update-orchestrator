@@ -53,5 +53,13 @@ if hat '^(modules/10-update_fullbackup\.sh|modules/25-update_pishrink\.sh|module
     stufe pishrink-Ablage bash tests/test_pishrink_ablage.sh
     hat '^tests/(test_pishrink_ablage|gegenprobe_pishrink_ablage)\.sh$' && stufe Gegenprobe-pishrink-Ablage bash tests/gegenprobe_pishrink_ablage.sh
 fi
+if hat '^(modules/10-update_fullbackup\.sh|modules/lib_common\.sh|tests/test_sicherungsziel\.sh|tests/gegenprobe_sicherungsziel\.sh)$'; then
+    stufe Sicherungsziel bash tests/test_sicherungsziel.sh
+    hat '^tests/(test_sicherungsziel|gegenprobe_sicherungsziel)\.sh$' && stufe Gegenprobe-Sicherungsziel bash tests/gegenprobe_sicherungsziel.sh
+fi
+if hat '^(install\.sh|modules/10-update_fullbackup\.sh|tests/test_install_ziel\.sh|tests/gegenprobe_install_ziel\.sh)$'; then
+    stufe install-Ziel bash tests/test_install_ziel.sh
+    hat '^tests/(test_install_ziel|gegenprobe_install_ziel)\.sh$' && stufe Gegenprobe-install-Ziel bash tests/gegenprobe_install_ziel.sh
+fi
 echo "--- $lief Stufe(n), $rot rot (ganze Suite: GitHub-CI)"
 exit "$rot"

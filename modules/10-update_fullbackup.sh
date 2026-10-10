@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # uuo-modul:   fullbackup
-# uuo-fassung: 0.0.2
+# uuo-fassung: 0.0.3
 # uuo-projekt: uuo
 # uuo-rolle:   sicherung
 #
@@ -10,8 +10,14 @@
 #       NAS, Snapshots oder Archiv gescheitert). uuo wartet, ruft
 #       --reparieren und versucht es erneut; danach pausiert es.
 #   11  Teilsicherung: Datenstand steht, das faellige Vollimage nicht.
-#   --reparieren: Ziel pruefen und wiederherstellen (Port 445, Share neu
-#       einhaengen, Probedatei schreiben/lesen). 0 = Ziel ist wieder da.
+#   --reparieren: Ziel pruefen und wiederherstellen (smb: Port 445, Share neu
+#       einhaengen; usb: Datentraeger neu einhaengen; Probedatei schreiben/
+#       lesen). 0 = Ziel ist wieder da.
+#   --ablegen <datei> <unterordner>: Datei + .sha256 neben die Sicherung
+#       (nur ZIEL_ART smb, sonst rc 3).
+#
+# Ziel (DESIGN U17): ZIEL_ART smb (NAS), usb (Datentraeger per UUID) oder
+# lokal (Verzeichnis). Alle Werte stehen in der Konfiguration, keine im Code.
 # ---------------------------------------------------------------------------
 # Modul: fullbackup -- zwei Sicherungen in einem Modul
 #
@@ -67,7 +73,25 @@ NAS_VERS="${NAS_VERS:-3.0}"
 # zerlegt hat. Fuer ein Backup-Ziel ist Warten richtig und Abbrechen falsch.
 NAS_OPTS="${NAS_OPTS:-hard,noatime,rsize=1048576,wsize=1048576}"
 
-BACKUP_ROOT="${BACKUP_ROOT:-${NAS_MNT}/uuo-sicherung}"
+# Ziel (DESIGN U17). Fehlt ZIEL_ART und ist NAS_HOST gesetzt, stammt die
+# Konfiguration von vor U17: Das ist smb (ein Versionssprung bricht keine
+# laufende Installation).
+ZIEL_UUID="${ZIEL_UUID:-}"
+ZIEL_MNT="${ZIEL_MNT:-/mnt/uuo-ziel}"
+ZIEL_VERZ="${ZIEL_VERZ:-}"
+ZIEL_ART_ALT=0
+if [ -z "${ZIEL_ART:-}" ] && [ -n "$NAS_HOST" ]; then ZIEL_ART=smb; ZIEL_ART_ALT=1; fi
+ZIEL_ART="${ZIEL_ART:-}"
+case "$ZIEL_ART" in
+    smb) ZIEL_EINH="$NAS_MNT" ;;
+    usb) ZIEL_EINH="$ZIEL_MNT" ;;
+    *)   ZIEL_EINH="" ;;
+esac
+if [ "$ZIEL_ART" = "lokal" ]; then
+    BACKUP_ROOT="${BACKUP_ROOT:-${ZIEL_VERZ}}"
+else
+    BACKUP_ROOT="${BACKUP_ROOT:-${ZIEL_EINH}/uuo-sicherung}"
+fi
 DATA_DIR="${DATA_DIR:-${BACKUP_ROOT}/Data}"     # woechentlicher Datenstand
 FULL_DIR="${FULL_DIR:-${BACKUP_ROOT}/full}"     # ungeschrumpftes Vollimage
 DATA_KEEP="${DATA_KEEP:-3}"
@@ -112,7 +136,7 @@ declare -a DATA_PFADE=(
 )
 
 # --------------------------- Zustand fuer den Cleanup -----------------------
-LOOPDEV=""; IMG_MNT=""; BOOT_MNT=""; NAS_WAS_MOUNTED=0; SNAP_DIR=""
+LOOPDEV=""; IMG_MNT=""; BOOT_MNT=""; ZIEL_WAS_MOUNTED=0; SNAP_DIR=""
 
 cleanup() {
     local rc=$?
@@ -120,12 +144,12 @@ cleanup() {
     [ -n "$IMG_MNT" ]  && sudo umount "$IMG_MNT"  2>/dev/null && log "        ausgehaengt: $IMG_MNT"
     [ -n "$LOOPDEV" ]  && sudo losetup -d "$LOOPDEV" 2>/dev/null && log "        loop geloest: $LOOPDEV"
     [ -n "$SNAP_DIR" ] && sudo rm -rf "$SNAP_DIR" 2>/dev/null
-    if [ "$NAS_WAS_MOUNTED" = "1" ]; then
+    if [ "$ZIEL_WAS_MOUNTED" = "1" ]; then
         sync
-        sudo umount "$NAS_MNT" 2>/dev/null && log "        NAS ausgehaengt" \
-            || { sudo umount -l "$NAS_MNT" 2>/dev/null \
-                 && log_warn "NAS-Mount war belegt, verzoegert geloest" \
-                 || log_warn "NAS-Mount ${NAS_MNT} liess sich nicht aushaengen -- bitte pruefen"; }
+        sudo umount "$ZIEL_EINH" 2>/dev/null && log "        Ziel ausgehaengt" \
+            || { sudo umount -l "$ZIEL_EINH" 2>/dev/null \
+                 && log_warn "Ziel war belegt, verzoegert geloest" \
+                 || log_warn "Ziel ${ZIEL_EINH} liess sich nicht aushaengen -- bitte pruefen"; }
     fi
     return $rc
 }
@@ -133,27 +157,79 @@ trap cleanup EXIT INT TERM
 
 # --------------------------- Vorpruefungen ---------------------------------
 pruefe_werkzeuge() {
-    local fehlt=0 t p
-    for t in mount.cifs losetup sfdisk mkfs.ext4 mkfs.vfat rsync sqlite3 tar md5sum; do
+    local fehlt=0 t p werkzeuge="losetup sfdisk mkfs.ext4 mkfs.vfat rsync sqlite3 tar md5sum"
+    case "$ZIEL_ART" in
+        smb)       werkzeuge="mount.cifs ${werkzeuge}" ;;
+        usb|lokal) ;;
+        "") log_err "ZIEL_ART nicht gesetzt (smb, usb oder lokal) -- ${FULLBACKUP_CONF} fehlt oder ist unvollstaendig"; fehlt=1 ;;
+        *)  log_err "ZIEL_ART unbekannt: ${ZIEL_ART} (smb, usb oder lokal)"; fehlt=1 ;;
+    esac
+    for t in $werkzeuge; do
         p="$(command -v "$t" 2>/dev/null || ls /sbin/"$t" /usr/sbin/"$t" 2>/dev/null | head -1)"
         [ -z "$p" ] && { log_err "Werkzeug fehlt: $t"; fehlt=1; }
     done
-    sudo test -r "$NAS_CRED" || { log_err "Zugangsdatei nicht lesbar: ${NAS_CRED}"; fehlt=1; }
-    if [ -z "$NAS_HOST" ] || [ -z "$NAS_SHARE" ]; then
-        log_err "NAS_HOST/NAS_SHARE nicht gesetzt -- ${FULLBACKUP_CONF} fehlt oder ist unvollstaendig"
-        fehlt=1
-    fi
+    case "$ZIEL_ART" in
+        smb)
+            sudo test -r "$NAS_CRED" || { log_err "Zugangsdatei nicht lesbar: ${NAS_CRED}"; fehlt=1; }
+            if [ -z "$NAS_HOST" ] || [ -z "$NAS_SHARE" ]; then
+                log_err "NAS_HOST/NAS_SHARE nicht gesetzt -- ${FULLBACKUP_CONF} fehlt oder ist unvollstaendig"
+                fehlt=1
+            fi ;;
+        usb)
+            [ -n "$ZIEL_UUID" ] || { log_err "ZIEL_UUID nicht gesetzt (Dateisystem-UUID, siehe lsblk -o NAME,UUID)"; fehlt=1; } ;;
+        lokal)
+            case "$ZIEL_VERZ" in
+                /?*) ;;
+                *) log_err "ZIEL_VERZ muss ein absoluter Pfad ungleich / sein (ist: ${ZIEL_VERZ:-leer})"; fehlt=1 ;;
+            esac ;;
+    esac
+    [ "$ZIEL_ART_ALT" = "1" ] && log "        ZIEL_ART fehlt in ${FULLBACKUP_CONF}, NAS_HOST ist gesetzt -- gilt als smb"
     return "$fehlt"
 }
 
-nas_erreichbar() {
-    if timeout 6 bash -c "cat < /dev/null > /dev/tcp/${NAS_HOST}/445" 2>/dev/null; then
-        log_ok "NAS antwortet auf Port 445"; return 0
-    fi
-    log_err "NAS ${NAS_HOST} antwortet nicht auf Port 445"; return 1
+ziel_erreichbar() {
+    case "$ZIEL_ART" in
+        smb)
+            if timeout 6 bash -c "cat < /dev/null > /dev/tcp/${NAS_HOST}/445" 2>/dev/null; then
+                log_ok "NAS antwortet auf Port 445"; return 0
+            fi
+            log_err "NAS ${NAS_HOST} antwortet nicht auf Port 445"; return 1 ;;
+        usb)
+            if sudo blkid -U "$ZIEL_UUID" >/dev/null 2>&1; then
+                log_ok "Datentraeger ${ZIEL_UUID} ist angeschlossen"; return 0
+            fi
+            log_err "Datentraeger mit UUID ${ZIEL_UUID} ist nicht angeschlossen"; return 1 ;;
+        lokal)
+            if sudo test -d "$ZIEL_VERZ"; then
+                log_ok "Zielverzeichnis vorhanden: ${ZIEL_VERZ}"; return 0
+            fi
+            log_err "Zielverzeichnis fehlt: ${ZIEL_VERZ}"; return 1 ;;
+    esac
+    log_err "Ziel unbekannt (ZIEL_ART=${ZIEL_ART:-leer})"; return 1
 }
 
-nas_mounten() {
+# Datentraeger (nicht Partition) hinter einem Pfad, gemessen, nicht am Namen.
+datentraeger_von() {
+    local q k
+    q="$(findmnt -n -o SOURCE --target "$1" 2>/dev/null | head -1)"
+    [ -n "$q" ] || return 1
+    k="$(lsblk -no PKNAME "$q" 2>/dev/null | head -1)"
+    printf '%s' "${k:-${q##*/}}"
+}
+
+ziel_einhaengen() {
+    local fehler a b
+    if [ "$ZIEL_ART" = "lokal" ]; then
+        sudo mkdir -p "$DATA_DIR" "$FULL_DIR" || { log_err "Zielverzeichnis nicht beschreibbar: ${ZIEL_VERZ}"; return 1; }
+        a="$(datentraeger_von /)"; b="$(datentraeger_von "$ZIEL_VERZ")"
+        if [ -z "$a" ] || [ -z "$b" ]; then
+            log_warn "Datentraeger des Ziels nicht bestimmbar -- liegt es auf dem Systemdatentraeger, schuetzt es nicht gegen dessen Ausfall"
+        elif [ "$a" = "$b" ]; then
+            log_warn "Ziel ${ZIEL_VERZ} liegt auf dem Systemdatentraeger (${a}) -- schuetzt nicht gegen dessen Ausfall (U17)"
+        fi
+        log_ok "Ziel lokal: ${ZIEL_VERZ}, frei: $(sudo df -h "$ZIEL_VERZ" 2>/dev/null | awk 'NR==2{print $4}')"
+        return 0
+    fi
     # Ein bereits belegter Mountpoint ist kein Fehler, sondern ein Rest aus
     # einem frueheren Lauf oder einer Handarbeit. Gemessen 22.09.2026: ein
     # zweiter mount darauf scheitert mit "Device or resource busy" (rc=32) --
@@ -163,30 +239,41 @@ nas_mounten() {
     # mit anderen Optionen gesetzt worden sein (etwa "soft" statt "hard"), und
     # am Ende soll der Share in jedem Fall wieder weg sein. Ein Backup, das der
     # zu sichernde Rechner dauerhaft beschreiben kann, ist keines.
-    if mountpoint -q "$NAS_MNT" 2>/dev/null; then
-        log "        ${NAS_MNT} war bereits eingehaengt -- wird geloest und neu gesetzt"
-        sudo umount "$NAS_MNT" 2>/dev/null || sudo umount -l "$NAS_MNT" 2>/dev/null
+    if mountpoint -q "$ZIEL_EINH" 2>/dev/null; then
+        log "        ${ZIEL_EINH} war bereits eingehaengt -- wird geloest und neu gesetzt"
+        sudo umount "$ZIEL_EINH" 2>/dev/null || sudo umount -l "$ZIEL_EINH" 2>/dev/null
         sleep 2
-        if mountpoint -q "$NAS_MNT" 2>/dev/null; then
-            log_err "${NAS_MNT} laesst sich nicht loesen -- benutzt ihn noch ein Prozess?"
+        if mountpoint -q "$ZIEL_EINH" 2>/dev/null; then
+            log_err "${ZIEL_EINH} laesst sich nicht loesen -- benutzt ihn noch ein Prozess?"
             return 1
         fi
     fi
 
-    sudo mkdir -p "$NAS_MNT" || return 1
-    log "        NAS einhaengen (//${NAS_HOST}/${NAS_SHARE})"
-    local fehler
+    sudo mkdir -p "$ZIEL_EINH" || return 1
     # Fehlerausgabe NICHT verschlucken -- sie benennt die Ursache genauer,
     # als eine pauschale Meldung es je koennte.
-    if ! fehler="$(sudo mount -t cifs "//${NAS_HOST}/${NAS_SHARE}" "$NAS_MNT" \
-            -o "credentials=${NAS_CRED},vers=${NAS_VERS},uid=0,gid=0,file_mode=0600,dir_mode=0700,nobrl,${NAS_OPTS}" 2>&1)"
-    then
-        log_err "mount fehlgeschlagen: ${fehler:-ohne Meldung}"
-        return 1
+    if [ "$ZIEL_ART" = "smb" ]; then
+        log "        NAS einhaengen (//${NAS_HOST}/${NAS_SHARE})"
+        if ! fehler="$(sudo mount -t cifs "//${NAS_HOST}/${NAS_SHARE}" "$ZIEL_EINH" \
+                -o "credentials=${NAS_CRED},vers=${NAS_VERS},uid=0,gid=0,file_mode=0600,dir_mode=0700,nobrl,${NAS_OPTS}" 2>&1)"
+        then
+            log_err "mount fehlgeschlagen: ${fehler:-ohne Meldung}"
+            return 1
+        fi
+    else
+        # Ueber die UUID, nie ueber /dev/sdX: der Name wechselt beim Umstecken.
+        log "        Datentraeger einhaengen (UUID ${ZIEL_UUID})"
+        if ! fehler="$(sudo mount UUID="$ZIEL_UUID" "$ZIEL_EINH" -o noatime 2>&1)"; then
+            log_err "mount fehlgeschlagen: ${fehler:-ohne Meldung}"
+            return 1
+        fi
+        if [ "$(findmnt -n -o FSTYPE "$ZIEL_EINH" 2>/dev/null)" = "vfat" ]; then
+            log_warn "Ziel ist FAT32: Dateien ueber 4 GB scheitern, ein Vollimage passt dort nicht"
+        fi
     fi
-    NAS_WAS_MOUNTED=1
+    ZIEL_WAS_MOUNTED=1
     sudo mkdir -p "$DATA_DIR" "$FULL_DIR" || return 1
-    log_ok "NAS eingehaengt, frei: $(sudo df -h "$NAS_MNT" 2>/dev/null | awk 'NR==2{print $4}')"
+    log_ok "Ziel eingehaengt, frei: $(sudo df -h "$ZIEL_EINH" 2>/dev/null | awk 'NR==2{print $4}')"
     return 0
 }
 
@@ -234,6 +321,7 @@ datenstand_sichern() {
     if ! sudo nice -n 19 ionice -c3 tar czf "$ziel" \
             --exclude='*-wal' --exclude='*-shm' \
             --exclude='/etc/pihole/gravity_old.db' \
+            --exclude="${BACKUP_ROOT#/}" \
             -C / "${vorhanden[@]}" \
             -C "$SNAP_DIR" . 2>/dev/null
     then
@@ -385,7 +473,7 @@ system_rsyncen() {
     log "        rsync root -- der erste Lauf dauert, danach nur noch Deltas"
     sudo nice -n 19 ionice -c3 rsync -aHAXx --delete --numeric-ids \
         --exclude="${WORK_DIR}" --exclude='/lost+found' --exclude='/var/swap' \
-        --exclude='/var/tmp/fullbackup-snap.*' --info=stats2 \
+        --exclude='/var/tmp/fullbackup-snap.*' --exclude="${BACKUP_ROOT}" --info=stats2 \
         / "${IMG_MNT}/" 2>&1 | tail -5 | while read -r l; do log "          $l"; done
     rc="${PIPESTATUS[0]}"
     if [ "$rc" != "0" ] && [ "$rc" != "24" ]; then log_err "rsync root meldet rc=${rc}"; return 1; fi
@@ -454,12 +542,14 @@ UEB_DD_TIMEOUT_S="${UEB_DD_TIMEOUT_S:-900}"
 
 # Verbindungstest zum Share, nicht nur zum Host: Port 445, Share neu
 # eingehaengt, Probedatei im Zielordner geschrieben UND gelesen.
-nas_verbindungstest() {
+ziel_verbindungstest() {
     local probe inhalt
-    nas_erreichbar >/dev/null 2>&1 || return 1
-    sudo umount "$NAS_MNT" 2>/dev/null || sudo umount -l "$NAS_MNT" 2>/dev/null
-    NAS_WAS_MOUNTED=0
-    nas_mounten >/dev/null 2>&1 || return 1
+    ziel_erreichbar >/dev/null 2>&1 || return 1
+    if [ -n "$ZIEL_EINH" ]; then
+        sudo umount "$ZIEL_EINH" 2>/dev/null || sudo umount -l "$ZIEL_EINH" 2>/dev/null
+    fi
+    ZIEL_WAS_MOUNTED=0
+    ziel_einhaengen >/dev/null 2>&1 || return 1
     probe="${FULL_DIR}/.verbindungstest.$$"
     inhalt="probe-$(date +%s)"
     printf '%s' "$inhalt" | sudo tee "$probe" >/dev/null 2>&1 || return 1
@@ -470,18 +560,18 @@ nas_verbindungstest() {
 
 # Pausiert, bis der Verbindungstest klappt. rc 1, wenn UEB_PAUSE_MAX_S
 # ueberschritten ist.
-warte_auf_nas() {
+warte_auf_ziel() {
     local seit=0
-    until nas_verbindungstest; do
+    until ziel_verbindungstest; do
         if [ "$seit" -ge "$UEB_PAUSE_MAX_S" ]; then
-            log_err "NAS seit ${seit}s nicht wieder erreichbar -- Pause beendet"
+            log_err "Ziel seit ${seit}s nicht wieder erreichbar -- Pause beendet"
             return 1
         fi
-        log_warn "NAS-Verbindungstest gescheitert -- Pause ${UEB_PRUEF_S}s (bisher ${seit}s)"
+        log_warn "Verbindungstest zum Ziel gescheitert -- Pause ${UEB_PRUEF_S}s (bisher ${seit}s)"
         sleep "$UEB_PRUEF_S"
         seit=$((seit + UEB_PRUEF_S))
     done
-    log_ok "NAS-Verbindungstest bestanden (Port 445, Share eingehaengt, Probedatei geschrieben/gelesen)"
+    log_ok "Verbindungstest zum Ziel bestanden (erreichbar, eingehaengt, Probedatei geschrieben/gelesen)"
     return 0
 }
 
@@ -499,7 +589,7 @@ image_uebertragen() {
     # Zeitstempel und waeren nie fortsetzbar.
     sudo bash -c "rm -f '${FULL_DIR}'/pihole-*.img.part" 2>/dev/null
 
-    log "        Uebertragung aufs NAS ($((gesamt / 1024 / 1024 / 1024)) GB in ${abschnitte} Abschnitten a ${UEB_ABSCHNITT_MB} MB, ohne Loecher)"
+    log "        Uebertragung aufs Ziel ($((gesamt / 1024 / 1024 / 1024)) GB in ${abschnitte} Abschnitten a ${UEB_ABSCHNITT_MB} MB, ohne Loecher)"
     while [ "$i" -lt "$abschnitte" ]; do
         if fehler="$(sudo timeout "$UEB_DD_TIMEOUT_S" nice -n 19 ionice -c3 \
                 dd if="$img" of="$part" bs="$bs" skip=$((i * je)) seek=$((i * je)) \
@@ -517,7 +607,7 @@ image_uebertragen() {
         fi
         log "        warte ${UEB_WARTEN_S}s, dann Verbindungstest"
         sleep "$UEB_WARTEN_S"
-        if ! warte_auf_nas; then
+        if ! warte_auf_ziel; then
             sudo rm -f "$part" 2>/dev/null
             return 1
         fi
@@ -536,7 +626,7 @@ image_uebertragen() {
         log_err "Umbenennen ${part##*/} -> ${ziel##*/} misslungen"
         return 1
     fi
-    log_ok "auf dem NAS: $(basename "$ziel") ($(sudo du -h "$ziel" | cut -f1) belegt, ${fehl} Wiederholung(en))"
+    log_ok "am Ziel: $(basename "$ziel") ($(sudo du -h "$ziel" | cut -f1) belegt, ${fehl} Wiederholung(en))"
 
     # Erst NACH der geglueckten Uebertragung aufraeumen: der alte Stand ist
     # bis dahin der einzige, den es gibt.
@@ -569,7 +659,7 @@ if [ "${1:-}" = "--ablegen" ]; then
     if [ "$DRY_RUN" = "1" ]; then
         log "TROCKEN wuerde ablegen: ${QUELLE} -> ${ZIEL}/${NAME} (sha256 ${SHA:0:12})"; exit 0
     fi
-    nas_mounten || { log_err "Ablegen: Ziel nicht einhaengbar"; exit 1; }
+    ziel_einhaengen || { log_err "Ablegen: Ziel nicht einhaengbar"; exit 1; }
     sudo mkdir -p "$ZIEL" || { log_err "Ablegen: ${ZIEL} nicht anlegbar"; exit 1; }
     sudo cp -f "$QUELLE" "${ZIEL}/.${NAME}.part" || { log_err "Ablegen: Kopieren gescheitert"; exit 1; }
     if [ "$(sudo sha256sum "${ZIEL}/.${NAME}.part" | cut -d' ' -f1)" != "$SHA" ]; then
@@ -589,14 +679,14 @@ fi
 # Uebertragung es braucht, und haengt den Share neu ein. Der Cleanup haengt
 # ihn danach wieder aus -- ein Backup-Ziel bleibt nicht dauerhaft gemountet.
 if [ "${1:-}" = "--reparieren" ]; then
-    log "Reparatur: Ziel //${NAS_HOST}/${NAS_SHARE} pruefen"
+    log "Reparatur: Ziel (${ZIEL_ART:-unbekannt}) pruefen"
     pruefe_werkzeuge || { log_err "Reparatur: Vorpruefung scheitert -- das ist kein Netzproblem, bitte Konfiguration pruefen"; exit 1; }
-    if nas_verbindungstest; then
-        log_ok "Reparatur: Ziel erreichbar, Share eingehaengt, Probedatei geschrieben/gelesen"
+    if ziel_verbindungstest; then
+        log_ok "Reparatur: Ziel erreichbar, eingehaengt, Probedatei geschrieben/gelesen"
         exit 0
     fi
     log_err "Reparatur: Ziel weiterhin nicht nutzbar"
-    nas_erreichbar || true
+    ziel_erreichbar || true
     exit 1
 fi
 
@@ -609,7 +699,7 @@ IMG="${WORK_DIR}/${IMG_NAME}"
 
 if [ "$DRY_RUN" = "1" ]; then
     log "TROCKENLAUF -- es wird nichts eingehaengt, angelegt oder geschrieben"
-    nas_erreichbar || { log_err "Trockenlauf: Ziel nicht erreichbar"; exit 10; }
+    ziel_erreichbar || { log_err "Trockenlauf: Ziel nicht erreichbar"; exit 10; }
     STAND_NEU="$(vollimage_noetig)" && NOETIG=1 || NOETIG=0
     log "    Datenstand:     ${DATA_DIR}  (immer, Historie ${DATA_KEEP})"
     log "    Vollimage:      ${FULL_DIR}  (Historie ${FULL_KEEP}) -- diesmal $([ "$NOETIG" = "1" ] && echo "FAELLIG" || echo "nicht noetig")"
@@ -619,7 +709,7 @@ if [ "$DRY_RUN" = "1" ]; then
     exit 0
 fi
 
-nas_mounten  || { log_err "Ohne NAS kein Backup -- kein Rollback-Anker"; exit 10; }
+ziel_einhaengen  || { log_err "Ohne Ziel kein Backup -- kein Rollback-Anker"; exit 10; }
 db_snapshots || { log_err "Datenbank-Snapshots gescheitert -- kein Rollback-Anker"; exit 10; }
 
 # ---- 1. Datenstand: laeuft immer ----

@@ -30,5 +30,9 @@ stufe Sicherungsvorlage bash tests/test_sicherungsvorlage.sh
 stufe Gegenprobe-Sicherungsvorlage bash tests/gegenprobe_sicherungsvorlage.sh
 stufe pishrink-Ablage bash tests/test_pishrink_ablage.sh
 stufe Gegenprobe-pishrink-Ablage bash tests/gegenprobe_pishrink_ablage.sh
+stufe Sicherungsziel bash tests/test_sicherungsziel.sh
+stufe Gegenprobe-Sicherungsziel bash tests/gegenprobe_sicherungsziel.sh
+stufe install-Ziel bash tests/test_install_ziel.sh
+stufe Gegenprobe-install-Ziel bash tests/gegenprobe_install_ziel.sh
 echo "--- $rot Stufe(n) rot"
 exit "$rot"

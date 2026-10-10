@@ -233,20 +233,28 @@ erst auf dem Gerät, durch den Installer.
   Datenträger zur Auswahl zeigen (`lsblk -o NAME,SIZE,FSTYPE,UUID,LABEL`,
   ohne den Systemdatenträger). Für `smb` Benutzer und Passwort abfragen
   (Passwort ohne Echo) und als Zugangsdatei 0600 root:root schreiben. Das
-  Passwort erscheint weder im Protokoll noch in der Konfiguration.
+  Passwort erscheint weder im Protokoll noch in der Konfiguration. Über
+  die Umgebung kommt nie ein Passwort, nur der Pfad einer vorhandenen
+  Zugangsdatei (`UUO_ZIEL_CRED`).
+- Die Konfiguration bekommt 0640 root:<Gruppe des uuo-Benutzers>, wie im
+  Bestand (die Routine läuft nicht als root und muss sie lesen).
 - Ohne Terminal (Projekt-Installer, E8): dieselben Angaben als Optionen
   bzw. Umgebung (`--ziel smb|usb|lokal`, `UUO_ZIEL_*`). Fehlt eine
   Pflichtangabe, bricht der Installer mit Namen ab. **Es gibt keine
   Vorgabe für das Ziel**: Ein geratenes Ziel wäre eine Sicherung, die
   woanders landet als gedacht.
-- Vor dem Schreiben der Konfiguration prüft der Installer das Ziel einmal
-  wie `ziel_pruefen` (Probedatei schreiben und lesen). Scheitert das,
-  schreibt er nichts und nennt den Grund.
+- Vor dem Schreiben der Konfiguration prüft der Installer das Ziel mit dem
+  Sicherungsmodul selbst (`--reparieren` gegen eine vorläufige
+  Konfiguration: erreichbar, eingehängt, Probedatei geschrieben und
+  gelesen), nicht mit einem Nachbau. Als geprüft gilt nur rc 0 **mit**
+  der Probedatei-Meldung. Scheitert das, schreibt er nichts und nennt den
+  Grund.
 - Eine vorhandene Konfiguration bleibt unverändert. Ändern mit
   `install.sh --ziel-neu`: Die alte Konfiguration wird vorher gesichert.
-- Die Übernahme des Bestands (U12) liest die vorhandene
-  `/etc/backup/fullbackup.conf` und setzt `ZIEL_ART=smb`; gefragt wird
-  dann nicht.
+- Eine vorhandene `/etc/backup/fullbackup.conf` ohne `ZIEL_ART`, aber mit
+  `NAS_HOST`, stammt von vor U17 und gilt als `smb` (das Modul sagt das im
+  Protokoll). Sie wird nicht umgeschrieben, gefragt wird nicht. Ein
+  Versionssprung bricht keine laufende Installation.
 
 **Das PC-Teil (`pc/`) braucht ein Ziel, das der PC erreicht.** Mit `smb`
 liest es die Vollimages von der Freigabe. Mit `usb` oder `lokal` gibt es

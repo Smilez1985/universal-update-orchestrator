@@ -10,6 +10,9 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 ### Hinzugefügt
 - Das Sicherungsmodul legt mit `--ablegen` eine Datei samt Prüfsumme neben die Sicherung
 - Das pishrink-Modul legt pishrink für das PC-Teil neben die Sicherung
+- Sicherungsziel wählbar: NAS (`smb`), USB-Datenträger (`usb`, per UUID) oder Verzeichnis (`lokal`)
+- `install.sh` fragt das Sicherungsziel ab bzw. nimmt es mit `--ziel`, prüft es vor dem Schreiben und ändert es nur mit `--ziel-neu`
+- Warnung, wenn das Ziel auf dem Systemdatenträger liegt oder ein USB-Ziel FAT32 ist
 - Design, Roadmap und Changelog als Blaupause
 - Orchestrator `uuo` und Bibliothek `modules/lib_common.sh` aus dem laufenden Bestand
 - Mitgelieferte Module: Sicherung (`10-update_fullbackup.sh`), System (`20-update_system.sh`), pishrink (`25-update_pishrink.sh`)
@@ -39,4 +42,5 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 ### Geändert
 - Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`
 - Der Cron-Eintrag sperrt nicht mehr selbst; die Sperre liegt allein in uuo
+- Eine bestehende Sicherungskonfiguration ohne `ZIEL_ART` gilt weiter als NAS-Ziel
 - Das PC-Teil lädt pishrink nicht mehr selbst; es nimmt die abgelegte Fassung nur bei passender Prüfsumme und arbeitet sonst mit der vorhandenen weiter
