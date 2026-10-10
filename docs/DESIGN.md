@@ -655,10 +655,28 @@ Was der Installer anlegt:
   Sperre, wenn uuo sie nehmen will — uuo endete so in jedem Cron-Lauf
   mit rc 75 (gemessen 10.10. an der ersten Vorlage).
 - Mitgelieferte Module: welche, steht in `UUO_MITGELIEFERT`
-  (Vorgabe `fullbackup system pishrink`). Ersetzt wird ein Modul nur,
-  wenn sein Kopf `uuo-projekt: uuo` trägt und die Fassung älter ist
-  (`sort -V`); ein Modul gleichen Namens aus einem anderen Projekt
-  bleibt und wird gemeldet.
+  (Vorgabe `fullbackup system pishrink`). Ein Modul gleichen Namens aus
+  einem anderen Projekt bleibt und wird gemeldet. Für Module mit
+  `uuo-projekt: uuo` entscheidet **der Inhalt (sha256), nicht nur die
+  Fassung**: Die Fassung sagt, was der Autor behauptet, der Hash, was
+  da liegt. Der Installer merkt sich in `$UUO_STATE/pruefsummen` die
+  Summe jeder Datei, die er schreibt; daran erkennt der nächste Lauf
+  eine Änderung vor Ort.
+
+  | vor Ort | Ergebnis |
+  |---|---|
+  | gleicher Inhalt wie im Repo | unverändert |
+  | neuere Fassung (`sort -V`) | bleibt |
+  | seit dem letzten Lauf verändert, gleiche Fassung | bleibt, WARNUNG (gewollte Handarbeit) |
+  | Repo-Inhalt anders bei gleicher Fassung | ersetzt, WARNUNG „ohne neue Fassung“ |
+  | ältere Fassung | ersetzt |
+
+  Wird eine Datei ersetzt, die vor Ort verändert war oder deren Summe
+  unbekannt ist (erster Lauf, Bestand), wird sie vorher nach
+  `$UUO_STATE/ersetzt/<stempel>/` gesichert — es geht nichts verloren.
+  Alle übrigen Dateien (Programm, Bibliothek, Vorlagen) vergleicht der
+  Installer ohnehin nach Inhalt (`cmp`) und prüft sie nach dem
+  Schreiben.
 - Pakete installiert der Installer nicht nach. Er prüft die Werkzeuge,
   die uuo braucht (bash, flock, find, sort, sed, runuser oder su), und
   bricht ab, wenn eines fehlt. Die Modulwerkzeuge prüft jedes Modul

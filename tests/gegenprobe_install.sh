@@ -40,7 +40,7 @@ mut g4 "I2 Kopf ergaenzt"                'tail -n +2 -- "$a"; } >"$n.uuo-neu"'  
 mut g5 "I2 alter Cron weg"               'loesche "$(R /etc/cron.d/dietpi-updateroutine)"'  ':'
 mut g6 "I3 zweiter Lauf"                 'if [ -f "$ziel" ] && cmp -s -- "$quelle" "$ziel"; then'  'if false; then'
 mut g7 "I4 vorhandene Konfig"            'if [ -f "$KONF" ]; then'     'if false; then'
-mut g8 "I4 neueres Modul"                'if [ -n "$vf" ] && ! aelter "$vf" "$qf"; then'  'if false; then'
+mut g8 "I4 neueres Modul"                'if [ -n "$vf" ] && [ "$vf" != "$qf" ] && ! aelter "$vf" "$qf"; then'  'if false; then'
 mut g9 "I5 uuo-Module weg, fremde bleiben" 'if [ "$(kopf_wert "$f" projekt)" = uuo ]; then loesche "$f"'  'if true; then loesche "$f"'
 mut g10 "I7 Sicherung rc 10"             '[ "$rc" = 0 ] || { fehl "Sicherung rc=$rc'  'true || { fehl "Sicherung rc=$rc'
 mut g11 "I8 falsch erkannt"              '[ "$rc" = 0 ] && [ "$soll" = "$ist" ] || zurueck'  'true || zurueck'
@@ -53,6 +53,13 @@ mut g15 "I11 Konfig: UUO_TMP"           'UUO_TMP="${UUO_TMP:-${UUO_STATE_VORGABE
 mut g16 "I12 Kurzbefehle abgelegt"      'inhalt="$(cat -- "$REPO/templates/kurzbefehle.sh")" && lege_text "$kb"'  'false && lege_text "$kb"'
 mut g17 "I12 Uninstall entfernt die Kurzbefehle" '"$(R /etc/bashrc.d/uuo-kurzbefehle.sh)" "$(R /etc/profile.d/uuo-kurzbefehle.sh)"; do'  '; do'
 mut g18 "I11 fremder UUO_TMP"          '"${UUO_STATE%/}"/*) T_EIGEN=1 ;;'  '*) T_EIGEN=1 ;;'
+mut g19 "I13 Pruefsummen gemerkt"     'NEU_SUMME["${ziel#"$WURZEL"}"]="$(summe "$ziel")"
+    p "    geschrieben'  ':
+    p "    geschrieben'
+mut g20 "I13 Handarbeit bei gleicher Fassung" 'if [ "$lokal" = 1 ] && [ "$vf" = "$qf" ]; then'  'if false; then'
+mut g21 "I13 Repo geaendert ohne neue Fassung" 'if [ "$vs" = "$qs" ] && [ "$v" = "$H/modules/${q##*/}" ]; then'  'if [ "$vf" = "$qf" ]; then'
+mut g22 "I13 neue Fassung ersetzt, Handarbeit vorher gesichert" 'if [ "$lokal" = 1 ] || [ -z "$gs" ]; then'  'if [ -z "$gs" ]; then'
+mut g23 "I13 ohne gemerkte Summe"      'if [ "$lokal" = 1 ] || [ -z "$gs" ]; then'  'if [ "$lokal" = 1 ]; then'
 
 echo "--- $belegt belegt, $unbelegt unbelegt"
 [ "$unbelegt" = 0 ]

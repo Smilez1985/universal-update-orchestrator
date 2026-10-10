@@ -160,5 +160,33 @@ inst_d_un() { UUO_LOG_FILE="$D/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$PRUE
 inst_d_un
 pruef "I12 Uninstall entfernt die Kurzbefehle"  "$([ ! -e "$k" ]; echo $?)"
 
+# --- I13: Module nach Inhalt (sha256), nicht nur nach Fassung ----------------
+F13="$W/f13"; mkdir -p "$F13/etc/cron.d" "$F13/etc/profile.d"
+i13() { UUO_LOG_FILE="$F13/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$PRUEFLING" --wurzel "$F13" --home /opt/uuo "$@" >"$F13.out" 2>&1; }
+i13; M13="$F13/opt/uuo/modules"; S13="$F13/var/lib/uuo"
+pruef "I13 Pruefsummen gemerkt"                   "$(grep -q " /opt/uuo/modules/20-update_system.sh$" "$S13/pruefsummen" 2>/dev/null \
+      && [ "$(grep ' /opt/uuo/modules/20-update_system.sh$' "$S13/pruefsummen" | cut -d' ' -f1)" = "$(sha256sum "$M13/20-update_system.sh" | cut -d' ' -f1)" ]; echo $?)"
+# a) vor Ort veraendert, gleiche Fassung -> bleibt, laut
+echo '# Handarbeit' >>"$M13/20-update_system.sh"; i13
+pruef "I13 Handarbeit bei gleicher Fassung bleibt" "$(grep -qx '# Handarbeit' "$M13/20-update_system.sh" && grep -q 'vor Ort veraendert seit dem letzten Installer-Lauf' "$F13.out"; echo $?)"
+# b) Repo-Inhalt anders bei gleicher Fassung (Datei vor Ort unberuehrt) -> ersetzt, WARNUNG
+REPO13="$W/repo13"; rm -rf "$REPO13"; mkdir -p "$REPO13"
+cp -a "$(dirname "$PRUEFLING")/uuo" "$(dirname "$PRUEFLING")/VERSION" "$(dirname "$PRUEFLING")/modules" "$(dirname "$PRUEFLING")/templates" "$REPO13/"
+cp "$PRUEFLING" "$REPO13/install.sh"
+rm -f "$M13/20-update_system.sh"; i13   # Handarbeit weg, sauberer Stand gemerkt
+echo '# im Repo geaendert' >>"$REPO13/modules/20-update_system.sh"
+UUO_LOG_FILE="$F13/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$REPO13/install.sh" --wurzel "$F13" --home /opt/uuo >"$F13.out" 2>&1
+pruef "I13 Repo geaendert ohne neue Fassung: ersetzt, WARNUNG" "$(grep -qx '# im Repo geaendert' "$M13/20-update_system.sh" && grep -q 'ohne neue Fassung' "$F13.out"; echo $?)"
+# c) vor Ort veraendert UND Repo hat neue Fassung -> ersetzt, alte Datei gesichert
+echo '# Handarbeit 2' >>"$M13/20-update_system.sh"
+sed -i 's/^# uuo-fassung: .*/# uuo-fassung: 9.9.9/' "$REPO13/modules/20-update_system.sh"
+UUO_LOG_FILE="$F13/log/uuo.log" UUO_BENUTZER="$(id -un)" bash "$REPO13/install.sh" --wurzel "$F13" --home /opt/uuo >"$F13.out" 2>&1
+pruef "I13 neue Fassung ersetzt, Handarbeit vorher gesichert" "$(grep -qx '# uuo-fassung: 9.9.9' "$M13/20-update_system.sh" \
+      && grep -lx '# Handarbeit 2' "$S13"/ersetzt/*/20-update_system.sh >/dev/null 2>&1; echo $?)"
+# d) unbekannte Datei (keine Summe gemerkt) mit aelterer Fassung -> gesichert und ersetzt
+rm -f "$S13/pruefsummen"; sed -i 's/^# uuo-fassung: .*/# uuo-fassung: 0.0.0/' "$M13/20-update_system.sh"; echo '# fremd' >>"$M13/20-update_system.sh"
+i13
+pruef "I13 ohne gemerkte Summe: vorher gesichert" "$(grep -lx '# fremd' "$S13"/ersetzt/*/20-update_system.sh >/dev/null 2>&1 && ! grep -qx '# fremd' "$M13/20-update_system.sh"; echo $?)"
+
 echo "--- $ok ok, $rot rot"
 [ "$rot" = 0 ]

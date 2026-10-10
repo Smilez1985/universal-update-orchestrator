@@ -110,11 +110,21 @@ GRUPPE="$(id -gn "$UUO_BENUTZER" 2>/dev/null || echo "$UUO_BENUTZER")"
 
 H="$(R "$UUO_HOME")"; S="$(R "$UUO_STATE")"
 MANIFEST="$S/manifest"
+# Pruefsummen dessen, was der Installer geschrieben hat (sha256, Pfad ohne
+# Wurzel). Daran erkennt der naechste Lauf, ob eine Datei vor Ort seither
+# veraendert wurde -- die Fassung im Kopf sagt das nicht (U11).
+PRUEFSUMMEN="$S/pruefsummen"
 ICH_ROOT=0; [ "$(id -u)" = 0 ] && ICH_ROOT=1
 
 # --- Hilfen ----------------------------------------------------------------
 declare -a NEU_MANIFEST=()
 merke() { NEU_MANIFEST+=("$1 $2"); }   # merke <art> <pfad ohne Wurzel>
+declare -A NEU_SUMME=()
+summe() { sha256sum -- "$1" 2>/dev/null | cut -d' ' -f1; }
+gemerkte_summe() {  # gemerkte_summe <pfad ohne Wurzel> -> sha oder leer
+    [ -r "$PRUEFSUMMEN" ] || return 0
+    awk -v p="$1" '$2 == p {s = $1} END {if (s) print s}' "$PRUEFSUMMEN"
+}
 
 kopf_wert() {  # kopf_wert <datei> <schluessel>
     head -n 20 -- "$1" 2>/dev/null \
@@ -144,6 +154,7 @@ lege() {
     d="$(dirname -- "$ziel")"
     merke "$art" "${ziel#"$WURZEL"}"
     if [ -f "$ziel" ] && cmp -s -- "$quelle" "$ziel"; then
+        NEU_SUMME["${ziel#"$WURZEL"}"]="$(summe "$ziel")"
         p "    unveraendert  ${ziel#"$WURZEL"}"; return 0
     fi
     if [ "$DRY" = 1 ]; then
@@ -154,6 +165,7 @@ lege() {
     [ "$ICH_ROOT" = 1 ] && [ "$bes" != - ] && chown "$bes" "$ziel.uuo-neu"
     mv -f -- "$ziel.uuo-neu" "$ziel" || { rm -f -- "$ziel.uuo-neu"; fehl "mv gescheitert: $ziel"; return 1; }
     cmp -s -- "$quelle" "$ziel" || { fehl "nach dem Schreiben abweichend: $ziel"; return 1; }
+    NEU_SUMME["${ziel#"$WURZEL"}"]="$(summe "$ziel")"
     p "    geschrieben   ${ziel#"$WURZEL"}"; AENDERUNGEN=$((AENDERUNGEN + 1))
 }
 lege_text() {  # lege_text <ziel> <modus> <besitzer> <art> <text>
@@ -180,6 +192,16 @@ manifest_schreiben() {
     { [ -r "$MANIFEST" ] && cat -- "$MANIFEST"; printf '%s\n' "${NEU_MANIFEST[@]}"; } \
         | awk 'NF && !seen[$0]++' >"$MANIFEST.neu" && mv -f "$MANIFEST.neu" "$MANIFEST"
     [ -s "$MANIFEST" ] || { fehl "Manifest leer: $MANIFEST"; return 1; }
+    local k t
+    t="$PRUEFSUMMEN.neu"
+    { [ -r "$PRUEFSUMMEN" ] && awk 'NF == 2' "$PRUEFSUMMEN"
+      for k in "${!NEU_SUMME[@]}"; do printf '%s %s\n' "${NEU_SUMME[$k]}" "$k"; done; } \
+        | awk '{last[$2] = $1} END {for (p in last) print last[p], p}' | LC_ALL=C sort -k2 >"$t" \
+        && mv -f "$t" "$PRUEFSUMMEN"
+    # Ergebnis pruefen, nicht den Exitcode: steht jede geschriebene Datei drin?
+    for k in "${!NEU_SUMME[@]}"; do
+        [ "$(gemerkte_summe "$k")" = "${NEU_SUMME[$k]}" ] || { fehl "Pruefsumme nicht gemerkt: $k"; return 1; }
+    done
 }
 
 # --- Vorpruefung -----------------------------------------------------------
@@ -193,7 +215,7 @@ if [ "$DRY" = 0 ] && [ "$ICH_ROOT" = 0 ] && [ -z "$WURZEL" ]; then
     fehl "root noetig (oder --dry-run)"; exit 2
 fi
 fehlt=""
-for w in bash flock find sort sed awk cmp stat head; do command -v "$w" >/dev/null 2>&1 || fehlt+=" $w"; done
+for w in bash flock find sort sed awk cmp stat head sha256sum; do command -v "$w" >/dev/null 2>&1 || fehlt+=" $w"; done
 command -v runuser >/dev/null 2>&1 || command -v su >/dev/null 2>&1 || fehlt+=" runuser/su"
 [ -z "$fehlt" ] || { fehl "Werkzeuge fehlen:$fehlt -- nichts geaendert"; exit 2; }
 id "$UUO_BENUTZER" >/dev/null 2>&1 || { fehl "Benutzer $UUO_BENUTZER gibt es nicht -- nichts geaendert"; exit 2; }
@@ -422,8 +444,35 @@ for m in $UUO_MITGELIEFERT; do
     if [ "${#da[@]}" = 0 ]; then lege "$H/modules/${q##*/}" "$q" 0755 "$BES" modul || F=1; continue; fi
     v="${da[0]}"; vp="$(kopf_wert "$v" projekt)"; vf="$(kopf_wert "$v" fassung)"; qf="$(kopf_wert "$q" fassung)"
     if [ "$vp" != uuo ]; then warn "Modul $m vor Ort gehoert Projekt '${vp:-ohne Kopf}' -- bleibt"; continue; fi
-    if [ -n "$vf" ] && ! aelter "$vf" "$qf"; then
-        merke modul "${v#"$WURZEL"}"; p "    unveraendert  ${v##*/} (vor Ort $vf, Repo $qf)"; continue
+    # Entschieden wird nach Inhalt (sha256), nicht nur nach der Fassung (U11):
+    #   gleicher Inhalt               -> unveraendert
+    #   vor Ort neuere Fassung        -> bleibt
+    #   vor Ort seit dem letzten Lauf veraendert und gleiche Fassung -> bleibt, laut
+    #   sonst                         -> ersetzt; war es vor Ort veraendert oder
+    #                                    unbekannt, wird es vorher gesichert
+    vs="$(summe "$v")"; qs="$(summe "$q")"; gs="$(gemerkte_summe "${v#"$WURZEL"}")"
+    if [ "$vs" = "$qs" ] && [ "$v" = "$H/modules/${q##*/}" ]; then
+        lege "$v" "$q" 0755 "$BES" modul || F=1; continue
+    fi
+    if [ -n "$vf" ] && [ "$vf" != "$qf" ] && ! aelter "$vf" "$qf"; then
+        merke modul "${v#"$WURZEL"}"; p "    bleibt        ${v##*/} (vor Ort neuere Fassung $vf, Repo $qf)"; continue
+    fi
+    lokal=0; [ -n "$gs" ] && [ "$vs" != "$gs" ] && lokal=1
+    if [ "$lokal" = 1 ] && [ "$vf" = "$qf" ]; then
+        merke modul "${v#"$WURZEL"}"
+        warn "Modul $m: vor Ort veraendert seit dem letzten Installer-Lauf (Fassung $vf wie im Repo) -- bleibt. Zurueck auf den Repo-Stand: Datei loeschen und install.sh erneut"
+        continue
+    fi
+    if [ "$vf" = "$qf" ]; then
+        warn "Modul $m: Inhalt im Repo geaendert ohne neue Fassung ($qf) -- wird trotzdem ersetzt"
+    fi
+    if [ "$lokal" = 1 ] || [ -z "$gs" ]; then
+        b="$S/ersetzt/$STEMPEL"
+        if [ "$DRY" = 1 ]; then p "    WUERDE sichern ${v##*/} -> ${b#"$WURZEL"}/"
+        else mkdir -p "$b" && cp -p -- "$v" "$b/" && cmp -s -- "$v" "$b/${v##*/}" \
+                 || { fehl "Modul $m: vorhandene Datei nicht sicherbar -- bleibt"; F=1; continue; }
+             p "    gesichert     ${v##*/} -> ${b#"$WURZEL"}/$([ "$lokal" = 1 ] && echo ' (vor Ort veraendert)')"
+        fi
     fi
     p "    $m: ${vf:-ohne Fassung} -> $qf"
     lege "$H/modules/${q##*/}" "$q" 0755 "$BES" modul || { F=1; continue; }

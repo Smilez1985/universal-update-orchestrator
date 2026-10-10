@@ -51,6 +51,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Die Prüfkopie bekommt Eigentümer und Rechte des Originals; kann der Dienstbenutzer sie nicht ausführen, sagt die Meldung das
 - Alte Schalter wie `FORCE_CADDY=1` wirken in Modulen aus der Vorlage weiter
 - Ort der Datenbank-Snapshots der Sicherung einstellbar (`SNAP_BASIS`, Vorgabe weiter `/var/tmp`)
+- Der Installer ersetzt mitgelieferte Module nach Inhalt (sha256) statt nur nach Fassung; vor Ort geänderte Module bei gleicher Fassung bleiben, ersetzte geänderte werden vorher gesichert
 - Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`
 - Der Cron-Eintrag sperrt nicht mehr selbst; die Sperre liegt allein in uuo
 - Eine bestehende Sicherungskonfiguration ohne `ZIEL_ART` gilt weiter als NAS-Ziel
