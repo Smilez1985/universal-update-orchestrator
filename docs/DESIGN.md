@@ -450,6 +450,13 @@ der vorhandenen lokalen Fassung weiter und meldet das, und ohne
 lokale Fassung bricht es ab. Bei `ZIEL_ART` `usb` oder `lokal` legt das
 Modul nichts ab (U17, PC-Teil).
 
+Ausgefüllte Konfigurationen für die Software des Bestands liegen als
+Beispiele unter `templates/beispiele/<name>.conf.example`, je mit einem Test,
+der sie mit der Modulvorlage im Trockenlauf gegen das Verhalten des
+Originalmoduls prüft. Der Installer legt sie nicht ab (er nimmt nur
+Dateien direkt unter `templates/`); sie werden bei Bedarf aus dem
+Repo kopiert. Platzhalter wie `<dns-provider>` füllt der Nutzer.
+
 **Schnittstelle der Modulvorlage** (Stand 10.10.):
 
 - Die Kopie ändert nur ihren Kopf (U3). Den Namen liest das Modul aus

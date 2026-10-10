@@ -13,6 +13,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Sicherungsziel wählbar: NAS (`smb`), USB-Datenträger (`usb`, per UUID) oder Verzeichnis (`lokal`)
 - `install.sh` fragt das Sicherungsziel ab bzw. nimmt es mit `--ziel`, prüft es vor dem Schreiben und ändert es nur mit `--ziel-neu`
 - Warnung, wenn das Ziel auf dem Systemdatenträger liegt oder ein USB-Ziel FAT32 ist
+- Beispielkonfiguration für caddy zur Modulvorlage (`templates/beispiele/caddy.conf.example`)
 - Design, Roadmap und Changelog als Blaupause
 - Orchestrator `uuo` und Bibliothek `modules/lib_common.sh` aus dem laufenden Bestand
 - Mitgelieferte Module: Sicherung (`10-update_fullbackup.sh`), System (`20-update_system.sh`), pishrink (`25-update_pishrink.sh`)

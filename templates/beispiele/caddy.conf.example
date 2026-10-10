@@ -1,0 +1,36 @@
+# caddy.conf -- ausgefuellte Konfiguration fuer templates/modul.sh.template
+# (DESIGN U16, ROADMAP 8). Nachbau von update_caddy.sh aus dem Bestand.
+#
+# Einsatz:
+#   cp templates/modul.sh.template  $UUO_HOME/modules/50-update_caddy.sh
+#   (Kopf: uuo-modul: caddy, uuo-projekt: <projekt>)
+#   cp templates/beispiele/caddy.conf.example  /etc/uuo/module/caddy.conf
+#   <dns-provider> ersetzen (z. B. der Name des caddy-dns-Plugins)
+#
+# Lieferform: Fassung aus dem GitHub-Release, Binary aber vom Build-Dienst
+# des Projekts, weil nur der das DNS-Provider-Modul einbaut. Das apt-Paket
+# bleibt fuer Unit, Benutzer und /etc/caddy und wird gehalten: ein apt
+# upgrade holte sonst ein Binary ohne das Modul zurueck.
+
+QUELLE_ART="github-release"
+
+ZIEL="/usr/bin/caddy"
+DIENST="caddy"
+DIENST_BENUTZER="caddy"
+VERSION_ARGS=(version)
+# Neuer Build gegen die echte Konfiguration. Fehlt die Caddyfile, lehnt
+# die Vorlage den Tausch ab (der Bestand warnte nur).
+PRUEF_ARGS=(validate --config /etc/caddy/Caddyfile --adapter caddyfile)
+HEALTH_URL=""
+
+GH_REPO="caddyserver/caddy"
+FORMAT="binaer"
+DOWNLOAD_URL="https://caddyserver.com/api/download?os=linux&arch={arch}&p=github.com%2Fcaddy-dns%2F<dns-provider>&version=v{version}"
+
+PAKET_HALTEN="caddy"
+
+PFLICHT_MODUL="dns.providers.<dns-provider>"
+
+# Ohne das DNS-Modul kann caddy die Zertifikate nicht erneuern.
+zusatz_pruefung() { "$1" list-modules 2>/dev/null | grep -qx "$PFLICHT_MODUL"; }
+nach_tausch()     { "$ZIEL" list-modules 2>/dev/null | grep -qx "$PFLICHT_MODUL"; }

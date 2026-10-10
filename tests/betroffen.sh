@@ -61,5 +61,9 @@ if hat '^(install\.sh|modules/10-update_fullbackup\.sh|tests/test_install_ziel\.
     stufe install-Ziel bash tests/test_install_ziel.sh
     hat '^tests/(test_install_ziel|gegenprobe_install_ziel)\.sh$' && stufe Gegenprobe-install-Ziel bash tests/gegenprobe_install_ziel.sh
 fi
+if hat '^(templates/modul\.sh\.template|templates/beispiele/caddy\.conf\.example|modules/lib_common\.sh|tests/test_beispiel_caddy\.sh|tests/gegenprobe_beispiel_caddy\.sh)$'; then
+    stufe Beispiel-caddy bash tests/test_beispiel_caddy.sh
+    hat '^tests/(test_beispiel_caddy|gegenprobe_beispiel_caddy)\.sh$' && stufe Gegenprobe-Beispiel-caddy bash tests/gegenprobe_beispiel_caddy.sh
+fi
 echo "--- $lief Stufe(n), $rot rot (ganze Suite: GitHub-CI)"
 exit "$rot"
