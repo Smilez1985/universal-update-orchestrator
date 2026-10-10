@@ -9,6 +9,8 @@ Nur Vorhaben, nach Priorität.
 
 ## 3. Sicherung als Sperre
 - Lauf mit gescheiterter Sicherung einmal echt auf dem Gerät auslösen (NAS kurz weg)
+- Sicherungsziel wählbar: `ZIEL_ART` smb, usb, lokal in fullbackup (U17)
+- Installer fragt das Ziel ab (Terminal) bzw. nimmt es als Option, prüft es vor dem Schreiben, `--ziel-neu`
 
 ## 4. Meldung
 - Melder für woa-l (liegt bei woa-l, `melder/50-woa-l.sh`)
@@ -21,8 +23,7 @@ Nur Vorhaben, nach Priorität.
 - `--zustand` in den Bestandsmodulen, Zustandstabelle am Laufende (U9)
 
 ## 7. Mitgelieferte Module (E9)
-- pishrink-Modul legt pishrink fürs PC-Teil neben die Sicherung
-- `pihole-shrink.sh`: pishrink aus dem pishrink-Modul statt eigenem Download
+- Einmal echt auf dem Gerät: pishrink-Ablage auf dem NAS, PC-Teil holt sie
 
 ## 8. Vorlagen (U16)
 - Die vier Softwaremodule des Bestands als ausgefüllte Konfigurationen nachbauen und gegen das Original im Trockenlauf vergleichen

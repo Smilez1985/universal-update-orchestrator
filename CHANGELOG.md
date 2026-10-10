@@ -8,6 +8,8 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 ## [Unreleased]
 
 ### Hinzugefügt
+- Das Sicherungsmodul legt mit `--ablegen` eine Datei samt Prüfsumme neben die Sicherung
+- Das pishrink-Modul legt pishrink für das PC-Teil neben die Sicherung
 - Design, Roadmap und Changelog als Blaupause
 - Orchestrator `uuo` und Bibliothek `modules/lib_common.sh` aus dem laufenden Bestand
 - Mitgelieferte Module: Sicherung (`10-update_fullbackup.sh`), System (`20-update_system.sh`), pishrink (`25-update_pishrink.sh`)
@@ -37,3 +39,4 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 ### Geändert
 - Die Sicherung läuft auch bei Auswahl einzelner Module zuerst; abschalten nur mit `--ohne-sicherung`
 - Der Cron-Eintrag sperrt nicht mehr selbst; die Sperre liegt allein in uuo
+- Das PC-Teil lädt pishrink nicht mehr selbst; es nimmt die abgelegte Fassung nur bei passender Prüfsumme und arbeitet sonst mit der vorhandenen weiter

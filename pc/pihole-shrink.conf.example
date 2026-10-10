@@ -33,7 +33,7 @@ NAS_OPTS="hard,noatime,rsize=1048576,wsize=1048576"
 BACKUP_ROOT="${NAS_MNT}/<sicherungsordner>"
 FULL_DIR="${BACKUP_ROOT}/full"         # hier legt der Pi die Vollimages ab
 TINY_DIR="${BACKUP_ROOT}/tiny"         # hierhin kommt das Ergebnis
-PISHRINK_DIR="${BACKUP_ROOT}/pishrink" # pishrink selbst, wird hier gepflegt
+PISHRINK_DIR="${BACKUP_ROOT}/pishrink" # hier legt das pishrink-Modul pishrink + .sha256 ab
 PISHRINK="${PISHRINK_DIR}/pishrink.sh"
 
 TINY_KEEP="3"                          # wie viele geschrumpfte Staende bleiben

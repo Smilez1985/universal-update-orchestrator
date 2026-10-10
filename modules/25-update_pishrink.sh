@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # uuo-modul:   pishrink
-# uuo-fassung: 0.0.1
+# uuo-fassung: 0.0.2
 # uuo-projekt: uuo
 # ---------------------------------------------------------------------------
 # Modul: pishrink -- haelt das Verkleinerungswerkzeug aktuell
@@ -57,6 +57,30 @@ selbsttest() {
     esac
 }
 
+# --- Fuer das PC-Teil ablegen (DESIGN U16/U17) -----------------------------
+# Das PC-Teil laedt pishrink nicht selbst, es nimmt die Fassung von hier.
+# Abgelegt wird ueber das Sicherungsmodul (--ablegen): Ziel, Zugangsdaten und
+# Einhaengen gibt es nur dort. rc 3 dort = Ziel ist keine Freigabe, kein Fehler.
+fuer_pc_ablegen() {
+    local f m="" n=0 rc
+    for f in "${SCRIPT_DIR}"/[0-9][0-9]-*.sh; do
+        [ -f "$f" ] || continue
+        if head -n 20 -- "$f" | grep -Eq '^#[[:space:]]*uuo-rolle:[[:space:]]*sicherung'; then
+            m="$f"; n=$((n + 1))
+        fi
+    done
+    if [ "$n" != "1" ]; then
+        log_err "Ablage fuers PC-Teil: ${n} Sicherungsmodule gefunden, erwartet genau 1"
+        return 1
+    fi
+    bash "$m" --ablegen "$PISHRINK" pishrink; rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        3) log "        Ablage fuers PC-Teil entfaellt (Ziel ist keine Freigabe)"; return 0 ;;
+        *) log_err "Ablage fuers PC-Teil gescheitert (rc ${rc}) -- der PC behaelt seine alte Fassung"; return 1 ;;
+    esac
+}
+
 # ============================== Hauptlauf ==================================
 log "Pruefe pishrink"
 
@@ -104,7 +128,7 @@ fi
 
 if [ "$NEU" = "$ALT" ]; then
     log_ok "pishrink ist aktuell (${ALT})"
-    exit 0
+    fuer_pc_ablegen; exit $?
 fi
 
 log "        verfuegbar:  ${NEU}"
@@ -141,4 +165,4 @@ if ! selbsttest "$PISHRINK" "$NEU"; then
 fi
 
 log_ok "pishrink aktualisiert: ${ALT} -> ${NEU}  (Sicherung: ${BAK})"
-exit 0
+fuer_pc_ablegen; exit $?

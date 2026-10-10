@@ -49,5 +49,9 @@ if hat '^(templates/sicherung\.sh\.template|uuo|modules/lib_common\.sh|tests/tes
     stufe Sicherungsvorlage bash tests/test_sicherungsvorlage.sh
     hat '^tests/(test_sicherungsvorlage|gegenprobe_sicherungsvorlage)\.sh$' && stufe Gegenprobe-Sicherungsvorlage bash tests/gegenprobe_sicherungsvorlage.sh
 fi
+if hat '^(modules/10-update_fullbackup\.sh|modules/25-update_pishrink\.sh|modules/lib_common\.sh|pc/pihole-shrink\.sh|tests/test_pishrink_ablage\.sh|tests/gegenprobe_pishrink_ablage\.sh)$'; then
+    stufe pishrink-Ablage bash tests/test_pishrink_ablage.sh
+    hat '^tests/(test_pishrink_ablage|gegenprobe_pishrink_ablage)\.sh$' && stufe Gegenprobe-pishrink-Ablage bash tests/gegenprobe_pishrink_ablage.sh
+fi
 echo "--- $lief Stufe(n), $rot rot (ganze Suite: GitHub-CI)"
 exit "$rot"

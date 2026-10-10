@@ -15,7 +15,7 @@
 #   2  CIFS laden, NAS einhaengen
 #   3  in full/ nach Images suchen, die in tiny/ noch kein Gegenstueck haben
 #      nichts gefunden -> leise beenden. Kein Polling, kein Laerm.
-#   4  pishrink aktualisieren (nur wenn eine neuere Fassung vorliegt)
+#   4  pishrink vom Ziel nehmen (abgelegt vom pishrink-Modul, sha256 geprueft)
 #   5  Image ins lokale Dateisystem kopieren
 #      -- losetup direkt auf einer CIFS-Datei ist genau das, woran der erste
 #         Entwurf auf dem Pi gescheitert ist: ein Dateisystem anzulegen oder
@@ -52,7 +52,6 @@ TINY_DIR="${TINY_DIR:-${BACKUP_ROOT}/tiny}"
 PISHRINK_DIR="${PISHRINK_DIR:-${BACKUP_ROOT}/pishrink}"
 PISHRINK="${PISHRINK:-${PISHRINK_DIR}/pishrink.sh}"       # Ablage auf dem NAS
 PISHRINK_LOKAL="${PISHRINK_LOKAL:-/opt/pihole-shrink/pishrink.sh}"  # was laeuft
-PISHRINK_ZIP="${PISHRINK_ZIP:-https://github.com/Drewsif/PiShrink/archive/refs/heads/master.zip}"
 
 WORK_DIR="${WORK_DIR:-/var/tmp/pihole-shrink}"
 TINY_KEEP="${TINY_KEEP:-3}"
@@ -122,7 +121,7 @@ sperre_setzen() {
 # --------------------------- Vorpruefungen ---------------------------------
 pruefe_umgebung() {
     local fehlt=0 t
-    for t in mount.cifs losetup e2fsck resize2fs parted tune2fs gzip unzip curl md5sum; do
+    for t in mount.cifs losetup e2fsck resize2fs parted tune2fs gzip sha256sum md5sum; do
         command -v "$t" >/dev/null 2>&1 || ls /sbin/"$t" /usr/sbin/"$t" >/dev/null 2>&1 \
             || { log_err "Werkzeug fehlt: $t"; fehlt=1; }
     done
@@ -183,73 +182,54 @@ unverarbeitete_finden() {
     done
 }
 
-# --------------------------- pishrink aktualisieren ------------------------
-version_von() { grep -m1 -oE '^version="[^"]+"' "$1" 2>/dev/null | cut -d'"' -f2; }
-
-pishrink_aktualisieren() {
-    local tmp neu alt
-    alt="$(version_von "$PISHRINK")"
-    log "        pishrink installiert: ${alt:-keine}"
-
-    tmp="$(mktemp -d /var/tmp/pishrink-neu.XXXXXX)" || return 1
-    if ! curl -fsSL --max-time 60 -o "${tmp}/master.zip" "$PISHRINK_ZIP"; then
-        log_warn "Download fehlgeschlagen -- es wird mit der vorhandenen Fassung gearbeitet"
-        rm -rf "$tmp"
-        [ -n "$alt" ] && return 0 || return 1
-    fi
-    if ! unzip -q -o "${tmp}/master.zip" -d "$tmp"; then
-        log_warn "Archiv nicht entpackbar -- vorhandene Fassung bleibt"
-        rm -rf "$tmp"; [ -n "$alt" ] && return 0 || return 1
-    fi
-
-    local quelle
-    quelle="$(find "$tmp" -name pishrink.sh -type f | head -1)"
-    if [ -z "$quelle" ]; then
-        log_warn "Im Archiv war keine pishrink.sh -- vorhandene Fassung bleibt"
-        rm -rf "$tmp"; [ -n "$alt" ] && return 0 || return 1
-    fi
-
-    neu="$(version_von "$quelle")"
-    if [ -n "$alt" ] && [ "$neu" = "$alt" ]; then
-        log_ok "pishrink ist aktuell (${alt})"
-        rm -rf "$tmp"; return 0
-    fi
-    if ! bash -n "$quelle" 2>/dev/null; then
-        log_warn "Heruntergeladene Fassung ist syntaktisch fehlerhaft -- kein Tausch"
-        rm -rf "$tmp"; [ -n "$alt" ] && return 0 || return 1
-    fi
-
-    if [ "$DRY_RUN" = "1" ]; then
-        log "TROCKEN wuerde pishrink aktualisieren: ${alt:-keine} -> ${neu}"
-        rm -rf "$tmp"; return 0
-    fi
-
-    # Das ganze entpackte Verzeichnis ablegen, nicht nur das Skript -- so bleibt
-    # der Ordner auf dem NAS so bestueckt, wie er es heute schon ist.
-    local ausgepackt
-    ausgepackt="$(dirname "$quelle")"
-    cp -f "$ausgepackt"/* "$PISHRINK_DIR"/ 2>/dev/null
-    log_ok "pishrink aktualisiert: ${alt:-keine} -> ${neu}"
-    rm -rf "$tmp"
-    return 0
-}
-
 # --------------------------- pishrink bereitstellen ------------------------
+# pishrink wird hier NICHT heruntergeladen. Das pishrink-Modul auf dem Geraet
+# haelt es aktuell und legt es mit Pruefsumme neben die Sicherung
+# (DESIGN U16): eine Quelle, ein Weg.
+#
 # Das Skript wird NICHT vom NAS ausgefuehrt, sondern vorher hierher kopiert.
 # Zwei Gruende, der erste gemessen am 22.09.2026:
 #   "Permission denied" -- der CIFS-Mount vergibt file_mode=0600, ein chmod +x
 #   darauf laeuft ins Leere, weil die Rechte vom Mount kommen und nicht von
 #   der Datei.
-#   Und grundsaetzlich: das NAS ist Ablage, keine Laufzeitumgebung. Alles
-#   Kleinteilige passiert lokal -- fuer das Image gilt das ohnehin, fuer das
-#   Werkzeug, das es bearbeitet, genauso.
+#   Und grundsaetzlich: das NAS ist Ablage, keine Laufzeitumgebung.
+#
+# Genommen wird nur eine Fassung, deren sha256 zur abgelegten Pruefsumme
+# passt. Sonst bleibt die lokale Fassung (WARNUNG); ohne lokale: Abbruch.
+version_von() { grep -m1 -oE '^version="[^"]+"' "$1" 2>/dev/null | cut -d'"' -f2; }
+
 pishrink_bereitstellen() {
-    [ -s "$PISHRINK" ] || { log_err "pishrink nicht auf dem NAS: ${PISHRINK}"; return 1; }
+    local soll ist grund=""
+    if [ ! -s "$PISHRINK" ]; then
+        grund="nicht abgelegt: ${PISHRINK}"
+    elif [ ! -s "${PISHRINK}.sha256" ]; then
+        grund="Pruefsumme fehlt: ${PISHRINK}.sha256"
+    else
+        soll="$(cut -d' ' -f1 "${PISHRINK}.sha256" | tr -d '\r' | head -1)"
+        ist="$(sha256sum "$PISHRINK" | cut -d' ' -f1)"
+        [ -n "$soll" ] && [ "$soll" = "$ist" ] || grund="Pruefsumme passt nicht (soll ${soll:0:12}, ist ${ist:0:12})"
+    fi
+    if [ -n "$grund" ]; then
+        if [ -s "$PISHRINK_LOKAL" ] && bash -n "$PISHRINK_LOKAL" 2>/dev/null; then
+            log_warn "pishrink auf dem Ziel unbrauchbar (${grund}) -- weiter mit lokaler Fassung $(version_von "$PISHRINK_LOKAL")"
+            return 0
+        fi
+        log_err "pishrink auf dem Ziel unbrauchbar (${grund}) und keine lokale Fassung"
+        return 1
+    fi
+    if [ "$DRY_RUN" = "1" ]; then
+        log "TROCKEN wuerde pishrink $(version_von "$PISHRINK") bereitstellen (${PISHRINK_LOKAL})"
+        return 0
+    fi
     mkdir -p "$(dirname "$PISHRINK_LOKAL")" || return 1
-    cp -f "$PISHRINK" "$PISHRINK_LOKAL" || { log_err "pishrink nicht kopierbar"; return 1; }
-    sed -i 's/\r$//' "$PISHRINK_LOKAL" 2>/dev/null
-    chmod 0750 "$PISHRINK_LOKAL" || return 1
-    bash -n "$PISHRINK_LOKAL" 2>/dev/null || { log_err "lokale pishrink-Kopie ist syntaktisch fehlerhaft"; return 1; }
+    cp -f "$PISHRINK" "${PISHRINK_LOKAL}.neu" || { log_err "pishrink nicht kopierbar"; return 1; }
+    if [ "$(sha256sum "${PISHRINK_LOKAL}.neu" | cut -d' ' -f1)" != "$ist" ]; then
+        rm -f "${PISHRINK_LOKAL}.neu"; log_err "Kopie weicht vom Ziel ab"; return 1
+    fi
+    sed -i 's/\r$//' "${PISHRINK_LOKAL}.neu" 2>/dev/null
+    chmod 0750 "${PISHRINK_LOKAL}.neu" || return 1
+    bash -n "${PISHRINK_LOKAL}.neu" 2>/dev/null || { rm -f "${PISHRINK_LOKAL}.neu"; log_err "pishrink ist syntaktisch fehlerhaft"; return 1; }
+    mv -f "${PISHRINK_LOKAL}.neu" "$PISHRINK_LOKAL" || return 1
     log "        pishrink lokal bereit: $(version_von "$PISHRINK_LOKAL") (${PISHRINK_LOKAL})"
     return 0
 }
@@ -358,7 +338,6 @@ if [ "${#OFFEN[@]}" -eq 0 ]; then
 fi
 log "        offen: ${#OFFEN[@]} Image(s)"
 
-pishrink_aktualisieren  || { log_err "pishrink nicht verfuegbar"; exit 1; }
 pishrink_bereitstellen  || { log_err "pishrink nicht lauffaehig"; exit 1; }
 
 FEHLER=0

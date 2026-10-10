@@ -28,5 +28,7 @@ stufe Modulvorlage  bash tests/test_modulvorlage.sh
 stufe Gegenprobe-Modulvorlage bash tests/gegenprobe_modulvorlage.sh
 stufe Sicherungsvorlage bash tests/test_sicherungsvorlage.sh
 stufe Gegenprobe-Sicherungsvorlage bash tests/gegenprobe_sicherungsvorlage.sh
+stufe pishrink-Ablage bash tests/test_pishrink_ablage.sh
+stufe Gegenprobe-pishrink-Ablage bash tests/gegenprobe_pishrink_ablage.sh
 echo "--- $rot Stufe(n) rot"
 exit "$rot"

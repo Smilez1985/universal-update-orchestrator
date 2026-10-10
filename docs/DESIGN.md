@@ -200,6 +200,59 @@ Das Fix-Paket 20261003 hat innerhalb von fullbackup schon
 Wiederholungen für die Übertragung (`UEB_VERSUCHE`, `UEB_WARTEN_S`).
 U5 ersetzt sie nicht; U5 ist die Stufe darüber.
 
+### Regel U17 — Das Sicherungsziel wählt der Nutzer, nicht das Repo
+
+Nicht jeder hat ein NAS. Das Ziel der Sicherung ist eine **Art** plus
+Angaben, beides in der Konfiguration, nie im Code (Entscheidung 10.10.):
+
+| `ZIEL_ART` | Angaben | Einhängen | Prüfen (`ziel_pruefen`) | Reparieren |
+|---|---|---|---|---|
+| `smb` | `NAS_HOST`, `NAS_SHARE`, `NAS_VERS`, `NAS_CRED` (Datei 0600) | je Lauf, danach aushängen | Port 445, Freigabe eingehängt, Probedatei geschrieben **und** gelesen | neu einhängen |
+| `usb` | `ZIEL_UUID` (Dateisystem-UUID, nie `/dev/sdX`), `ZIEL_MNT` | je Lauf, danach aushängen | Gerät mit dieser UUID vorhanden, eingehängt, Probedatei | neu einhängen |
+| `lokal` | `ZIEL_VERZ` (vorhandenes Verzeichnis) | — | beschreibbar, Probedatei, liegt **nicht** im gesicherten Bereich | — |
+
+- **`lokal` auf demselben Datenträger** wie das System (SD-Karte, eMMC)
+  ist erlaubt, aber keine Sicherung gegen den Ausfall dieses Datenträgers.
+  Installer und jeder Lauf sagen das als WARNUNG, gemessen über das
+  Gerät hinter `/` und hinter `ZIEL_VERZ` (`findmnt`), nicht über den Pfad.
+- `usb` hängt über die UUID ein, weil sich die Gerätenamen beim
+  Umstecken ändern. Ein USB-Ziel, das beim Lauf fehlt, ist rc 10 wie ein
+  NAS, das nicht antwortet (U5: warten, reparieren, pausieren).
+- Das Ziel wird je Lauf eingehängt und danach wieder ausgehängt (`smb`,
+  `usb`). Ein Ziel, das der gesicherte Rechner dauerhaft beschreiben kann,
+  ist keine Sicherung.
+
+**Keine Daten des Entwicklers im Repo** (U10, U15): Adressen, Freigaben,
+Ordnernamen, UUIDs, Benutzer stehen nur in `*.example` als Platzhalter
+(`192.0.2.10` = Dokumentationsnetz, `<freigabe>`). Echte Werte entstehen
+erst auf dem Gerät, durch den Installer.
+
+**Der Installer fragt das Ziel ab** (U11):
+
+- Am Terminal: Art wählen, Angaben abfragen, für `usb` die vorhandenen
+  Datenträger zur Auswahl zeigen (`lsblk -o NAME,SIZE,FSTYPE,UUID,LABEL`,
+  ohne den Systemdatenträger). Für `smb` Benutzer und Passwort abfragen
+  (Passwort ohne Echo) und als Zugangsdatei 0600 root:root schreiben. Das
+  Passwort erscheint weder im Protokoll noch in der Konfiguration.
+- Ohne Terminal (Projekt-Installer, E8): dieselben Angaben als Optionen
+  bzw. Umgebung (`--ziel smb|usb|lokal`, `UUO_ZIEL_*`). Fehlt eine
+  Pflichtangabe, bricht der Installer mit Namen ab. **Es gibt keine
+  Vorgabe für das Ziel**: Ein geratenes Ziel wäre eine Sicherung, die
+  woanders landet als gedacht.
+- Vor dem Schreiben der Konfiguration prüft der Installer das Ziel einmal
+  wie `ziel_pruefen` (Probedatei schreiben und lesen). Scheitert das,
+  schreibt er nichts und nennt den Grund.
+- Eine vorhandene Konfiguration bleibt unverändert. Ändern mit
+  `install.sh --ziel-neu`: Die alte Konfiguration wird vorher gesichert.
+- Die Übernahme des Bestands (U12) liest die vorhandene
+  `/etc/backup/fullbackup.conf` und setzt `ZIEL_ART=smb`; gefragt wird
+  dann nicht.
+
+**Das PC-Teil (`pc/`) braucht ein Ziel, das der PC erreicht.** Mit `smb`
+liest es die Vollimages von der Freigabe. Mit `usb` oder `lokal` gibt es
+diesen Weg nicht; der Installer sagt das, und das PC-Teil bleibt
+ungenutzt, bis ein Weg beschrieben ist.
+
 ---
 
 ## 6. Protokoll und Meldung (E7)
@@ -375,7 +428,19 @@ in eine benannte Einhängestelle der Vorlage (z. B. `vor_tausch`,
 in jedem Modul anders (Doppelimplementierung).
 
 Für die mitgelieferten Module gilt: `pihole-shrink` bezieht pishrink
-aus dem pishrink-Modul und lädt es nicht selbst.
+aus dem pishrink-Modul und lädt es nicht selbst. Dazu legt das
+pishrink-Modul nach jedem Lauf, in dem das Ziel erreichbar ist,
+`pishrink.sh` und `pishrink.sh.sha256` in `<Sicherungsziel>/pishrink/`.
+Es hängt das Ziel nicht selbst ein, sondern ruft das Sicherungsmodul
+mit `--ablegen <datei> <unterordner>` auf (gefunden über
+`uuo-rolle: sicherung`). Ziel, Zugangsdaten und Einhängen gibt es so
+nur an einer Stelle (U17); `--ablegen` schreibt über eine `.part`-Datei,
+prüft die sha256 und benennt erst dann um. rc 3 heißt „dieses Ziel
+taugt dafür nicht“ (`usb`, `lokal`) und ist kein Fehler. Das PC-Teil nimmt nur eine Datei, deren sha256 zur
+Prüfsummendatei passt; fehlt sie oder passt sie nicht, arbeitet es mit
+der vorhandenen lokalen Fassung weiter und meldet das, und ohne
+lokale Fassung bricht es ab. Bei `ZIEL_ART` `usb` oder `lokal` legt das
+Modul nichts ab (U17, PC-Teil).
 
 **Schnittstelle der Modulvorlage** (Stand 10.10.):
 
@@ -610,8 +675,8 @@ eigenes Modul mit (Entscheidung 02.10., U15).
 Ebenfalls beantwortet (09.10.): Die PC-Teile (`pihole-shrink.*`)
 kommen mit dem pishrink-Modul ins Repo. Das Werkzeug pishrink selbst bezieht `pihole-shrink.sh`
 aus dem bestehenden pishrink-Modul (`update_pishrink.sh`) und lädt es
-**nicht** selbst nach. Heute tut es das doppelt (`pishrink_aktualisieren`, eigene
-Download-Quelle). Das ist eine Doppelimplementierung und wird entfernt.
+**nicht** selbst nach (U16). Der frühere eigene Download
+(`pishrink_aktualisieren`) war eine Doppelimplementierung und ist entfernt.
 
 Quelle fürs Repo ist der laufende Bestand (`/home/dietpi/scripts`,
 Cron-Eintrag). Die übernommenen Dateien sind beim Import je Datei per

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # uuo-modul:   fullbackup
-# uuo-fassung: 0.0.1
+# uuo-fassung: 0.0.2
 # uuo-projekt: uuo
 # uuo-rolle:   sicherung
 #
@@ -544,6 +544,45 @@ image_uebertragen() {
     log "        Historie full: $(sudo bash -c "ls -1 '${FULL_DIR}'/pihole-*.img 2>/dev/null | wc -l") Stand(e), Grenze ${FULL_KEEP}"
     return 0
 }
+
+# ============================== Ablegen ====================================
+# Aufruf durch andere Module (pishrink, DESIGN U16/U17):
+#   --ablegen <datei> <unterordner>
+# legt <datei> und <datei>.sha256 in ${BACKUP_ROOT}/<unterordner>/ ab. Ziel,
+# Zugangsdaten und Einhaengen gibt es damit nur hier. Geschrieben wird ueber
+# eine .part-Datei; umbenannt erst, wenn die sha256 am Ziel stimmt.
+# rc 0 abgelegt, 1 Fehler, 2 Aufruf falsch, 3 Ziel taugt dafuer nicht.
+if [ "${1:-}" = "--ablegen" ]; then
+    QUELLE="${2:-}"; UNTER="${3:-}"
+    if [ -z "$QUELLE" ] || ! [[ "$UNTER" =~ ^[a-z0-9_-]+$ ]]; then
+        log_err "Aufruf: --ablegen <datei> <unterordner> (Unterordner nur a-z0-9_-)"; exit 2
+    fi
+    sudo test -s "$QUELLE" || { log_err "Ablegen: Datei fehlt oder ist leer: ${QUELLE}"; exit 1; }
+    if [ "${ZIEL_ART:-smb}" != "smb" ]; then
+        log "        Ablegen: Ziel ${ZIEL_ART} ist keine Freigabe -- nichts abgelegt"; exit 3
+    fi
+    pruefe_werkzeuge || { log_err "Ablegen: Vorpruefung scheitert"; exit 1; }
+    NAME="$(basename -- "$QUELLE")"
+    ZIEL="${BACKUP_ROOT}/${UNTER}"
+    SHA="$(sudo sha256sum "$QUELLE" | cut -d' ' -f1)"
+    [ -n "$SHA" ] || { log_err "Ablegen: sha256 nicht berechenbar"; exit 1; }
+    if [ "$DRY_RUN" = "1" ]; then
+        log "TROCKEN wuerde ablegen: ${QUELLE} -> ${ZIEL}/${NAME} (sha256 ${SHA:0:12})"; exit 0
+    fi
+    nas_mounten || { log_err "Ablegen: Ziel nicht einhaengbar"; exit 1; }
+    sudo mkdir -p "$ZIEL" || { log_err "Ablegen: ${ZIEL} nicht anlegbar"; exit 1; }
+    sudo cp -f "$QUELLE" "${ZIEL}/.${NAME}.part" || { log_err "Ablegen: Kopieren gescheitert"; exit 1; }
+    if [ "$(sudo sha256sum "${ZIEL}/.${NAME}.part" | cut -d' ' -f1)" != "$SHA" ]; then
+        sudo rm -f "${ZIEL}/.${NAME}.part"; log_err "Ablegen: sha256 am Ziel stimmt nicht -- nichts ersetzt"; exit 1
+    fi
+    printf '%s  %s\n' "$SHA" "$NAME" | sudo tee "${ZIEL}/.${NAME}.sha256.part" >/dev/null \
+        || { log_err "Ablegen: Pruefsummendatei nicht schreibbar"; exit 1; }
+    sudo mv -f "${ZIEL}/.${NAME}.part" "${ZIEL}/${NAME}" \
+        && sudo mv -f "${ZIEL}/.${NAME}.sha256.part" "${ZIEL}/${NAME}.sha256" \
+        || { log_err "Ablegen: Umbenennen gescheitert"; exit 1; }
+    log_ok "abgelegt: ${ZIEL}/${NAME} (sha256 ${SHA:0:12})"
+    exit 0
+fi
 
 # ============================== Reparatur ==================================
 # Aufruf durch uuo nach rc 10 (DESIGN U5). Prueft das Ziel so, wie die
