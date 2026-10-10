@@ -14,6 +14,8 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - `install.sh` fragt das Sicherungsziel ab bzw. nimmt es mit `--ziel`, prüft es vor dem Schreiben und ändert es nur mit `--ziel-neu`
 - Warnung, wenn das Ziel auf dem Systemdatenträger liegt oder ein USB-Ziel FAT32 ist
 - Beispielkonfiguration für caddy zur Modulvorlage (`templates/beispiele/caddy.conf.example`)
+- Beispielkonfiguration für headscale zur Modulvorlage (`templates/beispiele/headscale.conf.example`), Prüfung gegen eine Kopie der Datenbank
+- Einhängestelle `pruef_vorbereiten` und Platzhalter `{pruefdir}` in der Modulvorlage: die Prüfung kann mit Kopien von Daten arbeiten statt mit den echten
 - `uuo --staende <modul>` und `uuo --rollback <modul> [stand]`: gesicherte Stände zeigen und zurückholen
 - `uuo --erzwingen <modul>`: Neubezug auch bei gleicher Fassung
 - Kurzbefehl `cls` (wie `clear`), nur wo es ihn noch nicht gibt

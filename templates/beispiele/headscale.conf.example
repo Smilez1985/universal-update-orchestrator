@@ -1,0 +1,53 @@
+# headscale.conf -- ausgefuellte Konfiguration fuer templates/modul.sh.template
+# (DESIGN U16, ROADMAP 8). Nachbau von update_headscale.sh aus dem Bestand.
+#
+# Einsatz:
+#   cp templates/modul.sh.template  $UUO_HOME/modules/50-update_headscale.sh
+#   (Kopf: uuo-modul: headscale, uuo-projekt: <projekt>)
+#   cp templates/beispiele/headscale.conf.example  /etc/uuo/module/headscale.conf
+#   HEALTH_URL anpassen, wenn listen_addr in der config.yaml abweicht
+#
+# Lieferform: .deb aus dem GitHub-Release. Das Paket enthaelt zwei Dateien
+# namens headscale (Binary und eine Lintian-Textdatei), deshalb fester Pfad.
+# Geprueft wird der neue Build mit configtest gegen eine KOPIE der Datenbank:
+# configtest oeffnet die Datenbank, ein neuerer Build koennte sie dabei
+# migrieren -- vor dem Tausch darf die echte nicht angefasst werden.
+# Nur fuer SQLite; bei Postgres findet pruef_vorbereiten keinen Pfad und
+# lehnt ab (Bestand ebenso).
+
+QUELLE_ART="github-release"
+
+ZIEL="/usr/bin/headscale"
+DIENST="headscale"
+# Konfiguration und Schluessel gehoeren headscale (0600); als anderer
+# Benutzer scheitert configtest immer am Noise-Schluessel.
+DIENST_BENUTZER="headscale"
+# Erste Zeile: "headscale version v0.29.4", danach commit/build/go-Fassung.
+VERSION_ARGS=(version)
+PRUEF_ARGS=(configtest --config "{pruefdir}/config.yaml")
+# Vorgabe von headscale (listen_addr 127.0.0.1:8080)
+HEALTH_URL="http://127.0.0.1:8080/health"
+
+GH_REPO="juanfont/headscale"
+ASSET_MUSTER="headscale_{version}_linux_{arch}.deb"
+FORMAT="deb"
+PFAD_IM_PAKET="usr/bin/headscale"
+
+HS_KONFIG="/etc/headscale/config.yaml"
+
+# Kopie der Datenbank + Konfiguration, die auf die Kopie und einen eigenen
+# Socket zeigt. Das Pruefverzeichnis raeumt die Vorlage.
+pruef_vorbereiten() {
+    local dir="$1" ben="$2" db
+    db="$(sudo awk '/^  sqlite:/ {f = 1} f && $1 == "path:" {gsub(/"/, "", $2); print $2; exit}' "$HS_KONFIG")"
+    if [ -z "$db" ] || ! sudo test -f "$db"; then
+        log_err "Datenbankpfad aus ${HS_KONFIG} nicht lesbar (${db:-leer})"; return 1
+    fi
+    sudo sqlite3 "$db" ".backup '${dir}/db.sqlite'" 2>/dev/null \
+        || { log_err "Kopie der Datenbank misslungen (${db})"; return 1; }
+    sudo sed -e "s#${db}#${dir}/db.sqlite#" \
+             -e "s#^unix_socket:.*#unix_socket: ${dir}/headscale.sock#" \
+             "$HS_KONFIG" | sudo tee "${dir}/config.yaml" >/dev/null
+    sudo test -s "${dir}/config.yaml" || { log_err "Pruefkonfiguration leer"; return 1; }
+    sudo chown -R "${ben}:" "$dir" && sudo chmod 0700 "$dir"
+}

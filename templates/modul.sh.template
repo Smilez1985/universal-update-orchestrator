@@ -1,6 +1,6 @@
 #!/bin/bash
 # uuo-modul:   <name>
-# uuo-fassung: 0.0.1
+# uuo-fassung: 0.0.2
 # uuo-projekt: <projekt>
 #
 # Aus templates/modul.sh.template (uuo, DESIGN U16). So entsteht ein Modul:
@@ -10,7 +10,8 @@
 #      kopieren und ausfuellen
 # Der Ablauf unten wird nicht geaendert. Was eine Software zusaetzlich
 # braucht, gehoert in eine Einhaengestelle der Konfiguration (vor_sicherung,
-# vor_tausch, nach_tausch, zusatz_pruefung) -- nicht in eine Kopie hier.
+# pruef_vorbereiten, vor_tausch, nach_tausch, zusatz_pruefung) -- nicht in
+# eine Kopie hier.
 #
 # Ablauf (U14): Gate -> sichern -> laden -> pruefen (als Dienstbenutzer,
 # auf einer Kopie mit den Rechten des Originals) -> tauschen -> pruefen
@@ -67,6 +68,7 @@ SKRIPT_URL=""; VERSION_MUSTER='version="\{0,1\}v\{0,1\}\([0-9][0-9.]*\)'
 UPDATE_BEFEHL=""; declare -a SICHERUNG_PFADE=()
 GH_API="${GH_API:-https://api.github.com}"
 vor_sicherung()   { :; }
+pruef_vorbereiten() { :; }
 vor_tausch()      { :; }
 nach_tausch()     { :; }
 zusatz_pruefung() { :; }
@@ -297,7 +299,12 @@ if [ "$DRY_RUN" != "1" ] && [ -n "$NEW" ]; then
             log_err "${ben} kann die Pruefkopie nicht ausfuehren (${rechte}) -- Rechte von ${UUO_TMP} pruefen (install.sh setzt sie). Tausch abgelehnt, Bestand unveraendert"
             exit 1
         fi
+        # Was die Pruefung ausser dem Binary braucht (Kopie der Datenbank,
+        # Konfiguration darauf), legt die Konfiguration hier ins Pruefverzeichnis.
+        pruef_vorbereiten "$PRUEF_DIR" "$ben" \
+            || { log_err "pruef_vorbereiten gescheitert -- Tausch abgelehnt, Bestand unveraendert"; exit 1; }
         pa=("${PRUEF_ARGS[@]//\{neu\}/${PRUEF_DIR}/neu}")
+        pa=("${pa[@]//\{pruefdir\}/${PRUEF_DIR}}")
         if [ "$QUELLE_ART" = skript ]; then cmd=(bash "${PRUEF_DIR}/neu" "${pa[@]}"); else cmd=("${PRUEF_DIR}/neu" "${pa[@]}"); fi
         if ausgabe="$(sudo -u "$ben" "${cmd[@]}" 2>&1)"; then
             log_ok "Neue Fassung besteht die Pruefung gegen die echte Konfiguration (als ${ben})"

@@ -11,7 +11,8 @@ DIENST="<dienst>"                   # systemd-Dienst; leer = keiner
 DIENST_BENUTZER=""                  # leer = User= aus der Unit, sonst root
 VERSION_ARGS=(--version)            # gibt die Fassung aus (erste Zahl x.y[.z])
 # Pruefung des NEUEN Builds gegen die echte Konfiguration, als Dienstbenutzer.
-# {neu} steht fuer den Pfad der neuen Datei; leer = keine Pruefung.
+# {neu} steht fuer den Pfad der neuen Datei, {pruefdir} fuer das
+# Pruefverzeichnis (siehe pruef_vorbereiten); leer = keine Pruefung.
 PRUEF_ARGS=()                       # z. B. (validate --config /etc/<prog>/<datei>)
 HEALTH_URL=""                       # optional, muss nach dem Tausch 200 liefern
 
@@ -38,5 +39,8 @@ SICHERUNG_PFADE=()                  # Verzeichnisse, die vorher als Archiv gesic
 # aus nach_tausch loest er den Rollback aus.
 # zusatz_pruefung() { "$1" list-modules | grep -q '<modul>'; }
 # vor_sicherung()  { :; }
+# Legt vor PRUEF_ARGS ins Pruefverzeichnis, was die Pruefung ausser dem
+# Binary braucht (z. B. Kopie der Datenbank). Nur wenn PRUEF_ARGS gesetzt.
+# pruef_vorbereiten() { local dir="$1" benutzer="$2"; :; }
 # vor_tausch()     { :; }
 # nach_tausch()    { :; }

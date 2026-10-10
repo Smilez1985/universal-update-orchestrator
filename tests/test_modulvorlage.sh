@@ -182,5 +182,20 @@ pruef "V19 ... und sichert vorher den aktuellen" "$(ls "$F/backup" | grep -q '^p
 UPDATEROUTINE_LOG_WIRED=1 lauf_a --rollback gibtsnicht >>"$F/log"; rc=$?
 pruef "V19 unbekannter Stand: rc 1, nichts geaendert" "$([ $rc = 1 ] && grep -q 'probe 1.0.0' "$Z"; echo $?)"
 
+# V20 pruef_vorbereiten legt ins Pruefverzeichnis, {pruefdir} zeigt dorthin
+modul v20
+cat >>"$K" <<'EOF'
+pruef_vorbereiten() { echo "daten" >"$1/kopie"; echo "$2" >"$1/benutzer"; }
+PRUEF_ARGS=(-c "import sys,os; d=sys.argv[1]; sys.exit(0 if open(os.path.join(d,'kopie')).read()=='daten\n' and os.path.basename(sys.argv[2])=='neu' and os.path.dirname(sys.argv[2])==d else 6)" "{pruefdir}" "{neu}")
+EOF
+lauf; rc=$?
+pruef "V20 pruef_vorbereiten + {pruefdir}: Pruefung sieht die Kopie" "$([ $rc = 0 ] && cmp -s "$Z" "$ELF"; echo $?)"
+pruef "V20 ... Pruefverzeichnis danach geraeumt" "$(ls -d "$F"/uuo-pruef-probe.* >/dev/null 2>&1 && echo 1 || echo 0)"
+# V21 pruef_vorbereiten scheitert -> abgelehnt vor dem Tausch
+modul v21; vor="$(sha256sum "$Z")"
+printf '%s\n' 'pruef_vorbereiten() { return 1; }' 'PRUEF_ARGS=(-c "import sys; sys.exit(0)")' >>"$K"
+lauf; rc=$?
+pruef "V21 pruef_vorbereiten scheitert: rc 1, unveraendert, kein stop" "$([ $rc = 1 ] && [ "$(sha256sum "$Z")" = "$vor" ] && [ "$(im_log 'pruef_vorbereiten gescheitert')" = 0 ] && ! grep -q 'systemctl stop' "$F/spur" 2>/dev/null; echo $?)"
+
 echo "--- $ok ok, $rot rot"
 [ "$rot" = 0 ]

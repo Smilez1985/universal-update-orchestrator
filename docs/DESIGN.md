@@ -590,9 +590,20 @@ Repo kopiert. Platzhalter wie `<dns-provider>` füllt der Nutzer.
   `FORCE_CADDY`) wirkt ebenso — ein Versionssprung bricht keinen
   gewohnten Aufruf.
 - Einhängestellen, in der Konfiguration als Funktion definierbar:
-  `vor_sicherung`, `vor_tausch`, `nach_tausch`, `zusatz_pruefung <neu>`.
-  Ein rc ≠ 0 aus `vor_*` oder `zusatz_pruefung` bricht ab, Bestand
-  unverändert; aus `nach_tausch` löst er den Rollback aus.
+  `vor_sicherung`, `pruef_vorbereiten <pruefdir> <benutzer>`,
+  `vor_tausch`, `nach_tausch`, `zusatz_pruefung <neu>`.
+  Ein rc ≠ 0 aus `vor_*`, `pruef_vorbereiten` oder `zusatz_pruefung`
+  bricht ab, Bestand unverändert; aus `nach_tausch` löst er den
+  Rollback aus.
+- `pruef_vorbereiten` läuft nur, wenn `PRUEF_ARGS` gesetzt ist, nach
+  dem Anlegen der Prüfkopie und vor `PRUEF_ARGS`. Sie legt in das
+  Prüfverzeichnis, was die Prüfung außer dem Binary braucht — etwa eine
+  **Kopie** der Datenbank und eine Konfiguration, die auf diese Kopie
+  zeigt (headscale: `configtest` öffnet die Datenbank, ein neuerer
+  Build könnte sie migrieren; vor dem Tausch darf die echte nicht
+  angefasst werden). In `PRUEF_ARGS` steht `{pruefdir}` für das
+  Prüfverzeichnis. Aufgeräumt wird es von der Vorlage, auch bei
+  Abbruch — die Einhängestelle legt nichts außerhalb an.
 - Architektur: `dpkg --print-architecture`, sonst aus `uname -m`
   abgeleitet. Nie fest.
 - Exitcodes wie §4: 0 OK oder nichts zu tun, 1 Fehler (Rollback

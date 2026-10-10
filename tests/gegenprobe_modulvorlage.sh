@@ -55,6 +55,9 @@ mut v19 "V19 --staende"         'if [ -z "$liste" ]; then echo "${NAME}: keine S
 mut v19b "V19 --rollback <stand>" 'restore_file "$BAK" "$ZIEL" "$DIENST" || exit 1 ;;'  ': ;;'
 mut v19c "V19 ... und sichert vorher" 'backup_file "$ZIEL" "${NAME}-vor-rollback" >/dev/null'  'true'
 mut v19d "V19 unbekannter Stand" '[ "$(stand_name "$f")" = "$STAND" ] && { echo "$f"; break; }'  'echo "$f"; break'
+mut v20 "V20 pruef_vorbereiten + {pruefdir}" 'pa=("${pa[@]//\{pruefdir\}/${PRUEF_DIR}}")'  ':'
+mut v20b "V20 pruef_vorbereiten + {pruefdir}" 'pruef_vorbereiten "$PRUEF_DIR" "$ben" \'  'true "$PRUEF_DIR" "$ben" \'
+mut v21 "V21 pruef_vorbereiten scheitert" '|| { log_err "pruef_vorbereiten gescheitert -- Tausch abgelehnt, Bestand unveraendert"; exit 1; }'  '|| true'
 
 echo "--- $belegt belegt, $unbelegt unbelegt"
 [ "$unbelegt" = 0 ]

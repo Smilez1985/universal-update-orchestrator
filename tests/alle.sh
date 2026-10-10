@@ -36,6 +36,8 @@ stufe install-Ziel bash tests/test_install_ziel.sh
 stufe Gegenprobe-install-Ziel bash tests/gegenprobe_install_ziel.sh
 stufe Beispiel-caddy bash tests/test_beispiel_caddy.sh
 stufe Gegenprobe-Beispiel-caddy bash tests/gegenprobe_beispiel_caddy.sh
+stufe Beispiel-headscale bash tests/test_beispiel_headscale.sh
+stufe Gegenprobe-Beispiel-headscale bash tests/gegenprobe_beispiel_headscale.sh
 stufe Aufraeumen bash tests/test_aufraeumen.sh
 stufe Gegenprobe-Aufraeumen bash tests/gegenprobe_aufraeumen.sh
 echo "--- $rot Stufe(n) rot"
