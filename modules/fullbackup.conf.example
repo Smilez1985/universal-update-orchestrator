@@ -63,7 +63,10 @@ WORK_DIR="/var/backups/fullbackup"
 STAND_DATEI="${WORK_DIR}/.systemstand"
 # SNAP_BASIS="/var/tmp"   # Ort der Datenbank-Snapshots waehrend des Laufs (Platte, kein tmpfs)   # Fingerabdruck des letzten Vollimages
 
-IMG_NAME="pihole.img"
+# Namen der Sicherungen kommen vom Geraet (DESIGN U17): Datenstand
+# <HOST_NAME>-data-<stempel>.tgz, Vollimage <HOST_NAME>-<stempel>.img.
+# HOST_NAME="<name>"               # Vorgabe: hostname -s
+# IMG_NAME="<name>.img"            # Vorgabe: <HOST_NAME>.img (Arbeits-Image)
 IMG_SIZE_GB="10"                   # muss groesser sein als der belegte Platz
                                    # der Quelle (df -h /)
 

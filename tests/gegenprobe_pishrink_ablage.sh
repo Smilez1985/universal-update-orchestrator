@@ -7,7 +7,7 @@ set -u
 HIER="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 FB="${HIER}/../modules/10-update_fullbackup.sh"
 PS="${HIER}/../modules/25-update_pishrink.sh"
-PC="${HIER}/../pc/pihole-shrink.sh"
+PC="${HIER}/../pc/pi-shrink.sh"
 TMPBASIS="${TMPDIR:-/tmp}"
 [ -d "$TMPBASIS" ] && [ -w "$TMPBASIS" ] || TMPBASIS=/tmp
 W="$(mktemp -d "${TMPBASIS}/uuo-gpa.XXXXXX")" || exit 2

@@ -59,6 +59,9 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Sicherungsvorlage `templates/sicherung.sh.template` mit Konfiguration: Datenstand, wahlweise Vollstand, Reparatur
 
 ### Geändert
+- Die Sicherung benennt Arbeits-Image, Datenstand und Vollimage nach dem Gerätenamen (`HOST_NAME`, Vorgabe `hostname -s`) statt fest; ein gesetztes `IMG_NAME` bleibt
+- Die Historie der Sicherung räumt nur noch Stände dieses Geräts mit Zeitstempel weg, nicht die eines Geräts mit ähnlichem Namen auf demselben Ziel
+- PC-Teil heißt `pi-shrink` (`pc/pi-shrink.sh`, `.cmd`, `.conf.example`); eine vorhandene `/etc/pihole-shrink.conf` und `.cred` gelten weiter, solange es die neuen nicht gibt
 - Modulvorlage, eigener Updater: Sicherungen heißen `<name>-konfig.<stempel>.tgz` und `<programm>.<stempel>`; Stände unter den alten Namen bleiben wählbar
 - Modulvorlage, eigener Updater: meldet der Updater einen Fehler, rollt das Modul sofort zurück; die übrigen Module laufen weiter
 - Scheitert apt in einem Modul aus der Vorlage, rollt nur dieses Modul zurück und bricht ab; die übrigen Module laufen weiter

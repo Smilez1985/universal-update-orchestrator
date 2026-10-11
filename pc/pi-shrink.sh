@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# pihole-shrink.sh -- verkleinert die Vollimages, die der Pi-hole ablegt
+# pi-shrink.sh -- verkleinert die Vollimages, die das Host-Geraet ablegt
+#                 (bis 11.10.2026: pihole-shrink.sh)
 #
 # Laeuft in WSL auf einem Windows-Rechner, nicht auf dem Pi. Grund: das
 # Schrumpfen ist der teure Teil. Gemessen 22.09.2026 auf dem Pi Zero 2 W:
@@ -24,7 +25,7 @@
 #   6  pishrink, Ergebnis nach tiny/, Groesse gegenpruefen
 #   7  lokale Kopien loeschen, NAS aushaengen, Sperre loesen
 #
-# Aufruf:  wsl -d <wsl-distribution> -u root bash /pfad/pihole-shrink.sh
+# Aufruf:  wsl -d <wsl-distribution> -u root bash /pfad/pi-shrink.sh
 #          --dry-run   zeigt nur, was zu tun waere
 #          --force     verarbeitet auch Images, die schon ein tiny haben
 # ---------------------------------------------------------------------------
@@ -33,7 +34,16 @@ set -uo pipefail
 
 # --------------------------- Konfiguration ---------------------------------
 # Getrennte Datei, damit Adresse und Zugangsdaten nicht im Script stehen.
-CONF="${CONF:-/etc/pihole-shrink.conf}"
+# Vor dem 11.10.2026 hiess das PC-Teil pihole-shrink. Ein eingerichteter PC
+# hat nur die alten Dateien; die gelten weiter, bis es die neuen gibt
+# (DESIGN U17: ein Versionssprung bricht keine laufende Installation).
+ETC="${PI_SHRINK_ETC:-/etc}"
+ALT_NAME_HINWEIS=""
+if [ -z "${CONF:-}" ] && [ ! -e "$ETC/pi-shrink.conf" ] && [ -e "$ETC/pihole-shrink.conf" ]; then
+    CONF="$ETC/pihole-shrink.conf"
+    ALT_NAME_HINWEIS="Konfiguration unter altem Namen $ETC/pihole-shrink.conf -- gilt weiter, neu: $ETC/pi-shrink.conf"
+fi
+CONF="${CONF:-$ETC/pi-shrink.conf}"
 if [ -r "$CONF" ]; then
     # shellcheck source=/dev/null
     source "$CONF"
@@ -41,7 +51,10 @@ fi
 
 NAS_HOST="${NAS_HOST:-}"
 NAS_SHARE="${NAS_SHARE:-}"
-NAS_CRED="${NAS_CRED:-/etc/pihole-shrink.cred}"
+if [ -z "${NAS_CRED:-}" ] && [ ! -e "$ETC/pi-shrink.cred" ] && [ -e "$ETC/pihole-shrink.cred" ]; then
+    NAS_CRED="$ETC/pihole-shrink.cred"
+fi
+NAS_CRED="${NAS_CRED:-$ETC/pi-shrink.cred}"
 NAS_MNT="${NAS_MNT:-/mnt/nas_backup}"
 NAS_VERS="${NAS_VERS:-3.0}"
 NAS_OPTS="${NAS_OPTS:-hard,noatime,rsize=1048576,wsize=1048576}"
@@ -51,12 +64,12 @@ FULL_DIR="${FULL_DIR:-${BACKUP_ROOT}/full}"
 TINY_DIR="${TINY_DIR:-${BACKUP_ROOT}/tiny}"
 PISHRINK_DIR="${PISHRINK_DIR:-${BACKUP_ROOT}/pishrink}"
 PISHRINK="${PISHRINK:-${PISHRINK_DIR}/pishrink.sh}"       # Ablage auf dem NAS
-PISHRINK_LOKAL="${PISHRINK_LOKAL:-/opt/pihole-shrink/pishrink.sh}"  # was laeuft
+PISHRINK_LOKAL="${PISHRINK_LOKAL:-/opt/pi-shrink/pishrink.sh}"  # was laeuft
 
-WORK_DIR="${WORK_DIR:-/var/tmp/pihole-shrink}"
+WORK_DIR="${WORK_DIR:-/var/tmp/pi-shrink}"
 TINY_KEEP="${TINY_KEEP:-3}"
-LOG="${LOG:-/var/log/pihole-shrink.log}"
-LOCK="${LOCK:-/var/lock/pihole-shrink.lock}"
+LOG="${LOG:-/var/log/pi-shrink.log}"
+LOCK="${LOCK:-/var/lock/pi-shrink.lock}"
 
 DRY_RUN=0
 FORCE=0
@@ -324,7 +337,8 @@ verarbeiten() {
 }
 
 # ============================== Hauptlauf ==================================
-log "=== pihole-shrink gestartet ==="
+log "=== pi-shrink gestartet ==="
+[ -n "$ALT_NAME_HINWEIS" ] && log "HINWEIS $ALT_NAME_HINWEIS"
 [ "$DRY_RUN" = "1" ] && log "TROCKENLAUF -- es wird nichts geschrieben"
 
 sperre_setzen   || exit 0

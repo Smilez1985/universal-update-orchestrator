@@ -1,7 +1,7 @@
 # universal-update-orchestrator (uuo) — Design
 
 Stand: 09.10.2026, Blaupause vor dem ersten Code. Grundlage ist die
-Faktenaufnahme vom selben Tag (Bestand auf dem pihole, Fix-Paket
+Faktenaufnahme vom selben Tag (Bestand auf dem Host-Gerät, Fix-Paket
 20261003, Läufe 12.09.–09.10.) und die Entscheidungen des Projektinhabers.
 Was hier **Vorschlag** heißt, ist nicht entschieden.
 
@@ -18,7 +18,7 @@ oder sichert das System. uuo selbst weiß nichts über diese Software.
 Es findet die Module, sorgt für die Reihenfolge, für Sicherung vor
 Tausch, für Sperre, Protokoll und Meldung.
 
-Herkunft: die Updateroutine, die seit 12.09.2026 auf dem pihole
+Herkunft: die Updateroutine, die seit 12.09.2026 auf dem Host-Gerät
 läuft (`update_orchestrator.sh` + `modules/` + `lib_common.sh`). uuo
 erfindet nichts neu. Es macht aus dieser Routine ein eigenes Repo,
 ersetzt feste Werte durch Variablen und ersetzt die feste Modulliste
@@ -42,7 +42,7 @@ Ein Projekt (z. B. woa-l) liefert sein Modul selbst und legt es ab.
 | E7 | Protokolliert wird **immer alles**. Meldung über woa-l, wenn vorhanden; sonst in der Shell beim nächsten Anmelden | Entscheidung 09.10. |
 | E8 | Der Installer eines Projekts ruft den uuo-Installer auf und füllt dessen Variablen | Entscheidung 03.10. |
 | E9 | uuo bringt nur die **nötigen** Module mit (Systemupdate, Sicherung, pishrink). Module für eine bestimmte Software (caddy, vaultwarden, …) stehen im Repo **nur als Vorlage**; wer uuo nutzt, baut sein Modul daraus, indem er die Variablen ausfüllt, und liefert es mit seiner Software aus | Entscheidung 03.10., präzisiert 09.10. |
-| E10 | Was heute auf dem pihole läuft, ist die Quelle: Orchestrator, Bibliothek und die nötigen Module werden variablisiert übernommen, die Softwaremodule werden zu Vorlagen | Entscheidung 09.10. |
+| E10 | Was heute auf dem Host-Gerät läuft, ist die Quelle: Orchestrator, Bibliothek und die nötigen Module werden variablisiert übernommen, die Softwaremodule werden zu Vorlagen | Entscheidung 09.10. |
 
 **Verworfen:** `module.d/` mit einer Reihenfolge-Datei, die Installer
 bearbeiten, und „Modul hinzufügen/entfernen mit Besitzer-Manifest“
@@ -263,6 +263,35 @@ liest es die Vollimages von der Freigabe. Mit `usb` oder `lokal` gibt es
 diesen Weg nicht; der Installer sagt das, und das PC-Teil bleibt
 ungenutzt, bis ein Weg beschrieben ist.
 
+**Namen der Sicherungen kommen vom Host-Gerät, nicht aus dem Repo**
+(Entscheidung 11.10.). Was das ganze Gerät sichert, trägt den Namen des
+Geräts: `HOST_NAME`, Vorgabe `hostname -s`, auf `[A-Za-z0-9._-]`
+bereinigt; bleibt nichts übrig, bricht die Sicherung mit rc 10 ab statt
+einen Namen zu raten.
+
+| Was | Name |
+|---|---|
+| Arbeits-Image (lokal, `WORK_DIR`) | `IMG_NAME`, Vorgabe `<HOST_NAME>.img` |
+| Datenstand | `<HOST_NAME>-data-<stempel>.tgz` |
+| Vollimage | `<HOST_NAME>-<stempel>.img` |
+
+- Die Historie räumt nur Dateien mit **genau diesem Muster** weg
+  (`<HOST_NAME>-` + Stempel `JJJJMMTT-HHMMSS`), nicht `<HOST_NAME>-*`.
+  Sonst löschte die Sicherung von `a` auf einem gemeinsamen Ziel die von
+  `a-2`. Solange der Name fest war, konnte das nicht vorkommen; mit dem
+  Gerätenamen kann es.
+- Pfade unter `/etc/pihole` u. Ä. in den Datenpfaden meinen die Software
+  Pi-hole, nicht das Gerät, und bleiben.
+- Bestand: Eine Konfiguration mit `IMG_NAME` behält ihren Wert, nichts
+  wird umbenannt. Ändert sich der Gerätename, beginnt eine neue Historie
+  unter dem neuen Namen; die alte bleibt liegen und wird nicht gelöscht
+  (eine Sicherung löscht nichts, was sie nicht sicher als ihre erkennt).
+- Das PC-Teil heißt `pi-shrink` (es schrumpft die Abbilder, mit Pi-hole
+  hat es nichts zu tun). Es liest `/etc/pi-shrink.conf`; fehlt die, nimmt
+  es `/etc/pihole-shrink.conf` von vor dem 11.10. und sagt das im
+  Protokoll. Gleiches für die Zugangsdatei. Ein eingerichteter PC läuft
+  so ohne Handgriff weiter.
+
 ---
 
 ## 6. Protokoll und Meldung (E7)
@@ -446,7 +475,7 @@ bzw. `/etc/profile.d/`; der Uninstaller entfernt die Datei.
 
 | `sd` | `uuo --herunterfahren` (U20) |
 
-Aus der Bestandsaufnahme pihole (10.10.) übernommen, mit Variablen
+Aus der Bestandsaufnahme des Host-Geräts (10.10.) übernommen, mit Variablen
 statt fester Werte: `pi-cleanup` → `uuo --aufraeumen`,
 `safe-shutdown.sh` (`sd`) → `uuo --herunterfahren` (beide U20);
 `pihole-rollback` → `uuo --rollback <modul>` (U16). Nicht übernommen:
@@ -503,9 +532,9 @@ den Befunden und Kommentaren).
 |---|---|
 | `10-update_fullbackup.sh` | Sicherung, Rollback-Anker (U5) |
 | `20-update_system.sh` | Betriebssystem (DietPi/apt) |
-| `25-update_pishrink.sh` + PC-Teil `pc/pihole-shrink.*` | Verkleinerungswerkzeug der Sicherung. Im Bestand lag es als `.vorlage-fuer-pc` außerhalb der Liste; in uuo läuft es auf dem Gerät und hält dort pishrink aktuell, das PC-Teil bezieht es von dort |
+| `25-update_pishrink.sh` + PC-Teil `pc/pi-shrink.*` | Verkleinerungswerkzeug der Sicherung. Im Bestand lag es als `.vorlage-fuer-pc` außerhalb der Liste; in uuo läuft es auf dem Gerät und hält dort pishrink aktuell, das PC-Teil bezieht es von dort |
 
-Die übrigen Module des pihole (pihole, vaultwarden, caddy, headscale)
+Die übrigen Module des Host-Geräts (pihole, vaultwarden, caddy, headscale)
 sind die Quelle der Vorlagen und bleiben Module ihres Betreibers. Eine Software,
 die uuo nutzt, bringt ihr Modul selbst mit (woa-l:
 `90-update_briefkasten.sh`, A16; rag4ll: `bg-pull-models`).
@@ -530,7 +559,7 @@ in eine benannte Einhängestelle der Vorlage (z. B. `vor_tausch`,
 `nach_tausch`), nicht in eine Kopie des Ablaufs. Sonst gibt es den Ablauf
 in jedem Modul anders (Doppelimplementierung).
 
-Für die mitgelieferten Module gilt: `pihole-shrink` bezieht pishrink
+Für die mitgelieferten Module gilt: `pi-shrink` bezieht pishrink
 aus dem pishrink-Modul und lädt es nicht selbst. Dazu legt das
 pishrink-Modul nach jedem Lauf, in dem das Ziel erreichbar ist,
 `pishrink.sh` und `pishrink.sh.sha256` in `<Sicherungsziel>/pishrink/`.
@@ -900,6 +929,7 @@ aus `UUO_ZEITPLAN`.
 | `UUO_BENUTZER` | `dietpi` |
 | `UUO_SICHERUNG_WARTEN_S` / `_VERSUCHE` | 300 / 3 |
 | `UUO_MITGELIEFERT` | `fullbackup system` (Vorgabe sonst `fullbackup system pishrink`) |
+| `HOST_NAME` (fullbackup) | `hostname -s`, bereinigt; Name von Arbeits-Image, Datenstand und Vollimage (U17) |
 
 Modulspezifische Werte (NAS, Pfade der Dienste, Architektur) bleiben
 im Modul bzw. seiner Konfig; die Liste der fest verdrahteten Werte je
@@ -919,8 +949,9 @@ Bezugsweg: höchstes `vX.Y.Z`-Tag (`sort -V`) als Tarball mit sha256
 A10d-Abweichung (U12, E5) · `bg-pull-models` bringt rag4ll als
 eigenes Modul mit (Entscheidung 02.10., U15).
 
-Ebenfalls beantwortet (09.10.): Die PC-Teile (`pihole-shrink.*`)
-kommen mit dem pishrink-Modul ins Repo. Das Werkzeug pishrink selbst bezieht `pihole-shrink.sh`
+Ebenfalls beantwortet (09.10.): Die PC-Teile (`pi-shrink.*`, bis 11.10.
+`pihole-shrink.*`)
+kommen mit dem pishrink-Modul ins Repo. Das Werkzeug pishrink selbst bezieht `pi-shrink.sh`
 aus dem bestehenden pishrink-Modul (`update_pishrink.sh`) und lädt es
 **nicht** selbst nach (U16). Der frühere eigene Download
 (`pishrink_aktualisieren`) war eine Doppelimplementierung und ist entfernt.

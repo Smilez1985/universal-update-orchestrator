@@ -18,7 +18,7 @@ HIER="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 abs() { printf '%s/%s' "$(cd -- "$(dirname -- "$1")" && pwd)" "$(basename -- "$1")"; }
 FB="$(abs "${1:-${HIER}/../modules/10-update_fullbackup.sh}")"
 PS="$(abs "${2:-${HIER}/../modules/25-update_pishrink.sh}")"
-PC="$(abs "${3:-${HIER}/../pc/pihole-shrink.sh}")"
+PC="$(abs "${3:-${HIER}/../pc/pi-shrink.sh}")"
 TMPBASIS="${TMPDIR:-/tmp}"
 [ -d "$TMPBASIS" ] && [ -w "$TMPBASIS" ] || TMPBASIS=/tmp
 W="$(mktemp -d "${TMPBASIS}/uuo-pa.XXXXXX")" || exit 2

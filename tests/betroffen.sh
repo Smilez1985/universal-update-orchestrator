@@ -49,13 +49,21 @@ if hat '^(templates/sicherung\.sh\.template|uuo|modules/lib_common\.sh|tests/tes
     stufe Sicherungsvorlage bash tests/test_sicherungsvorlage.sh
     hat '^tests/(test_sicherungsvorlage|gegenprobe_sicherungsvorlage)\.sh$' && stufe Gegenprobe-Sicherungsvorlage bash tests/gegenprobe_sicherungsvorlage.sh
 fi
-if hat '^(modules/10-update_fullbackup\.sh|modules/25-update_pishrink\.sh|modules/lib_common\.sh|pc/pihole-shrink\.sh|tests/test_pishrink_ablage\.sh|tests/gegenprobe_pishrink_ablage\.sh)$'; then
+if hat '^(modules/10-update_fullbackup\.sh|modules/25-update_pishrink\.sh|modules/lib_common\.sh|pc/pi-shrink\.sh|tests/test_pishrink_ablage\.sh|tests/gegenprobe_pishrink_ablage\.sh)$'; then
     stufe pishrink-Ablage bash tests/test_pishrink_ablage.sh
     hat '^tests/(test_pishrink_ablage|gegenprobe_pishrink_ablage)\.sh$' && stufe Gegenprobe-pishrink-Ablage bash tests/gegenprobe_pishrink_ablage.sh
 fi
 if hat '^(modules/10-update_fullbackup\.sh|modules/lib_common\.sh|tests/test_sicherungsziel\.sh|tests/gegenprobe_sicherungsziel\.sh)$'; then
     stufe Sicherungsziel bash tests/test_sicherungsziel.sh
     hat '^tests/(test_sicherungsziel|gegenprobe_sicherungsziel)\.sh$' && stufe Gegenprobe-Sicherungsziel bash tests/gegenprobe_sicherungsziel.sh
+fi
+if hat '^(modules/10-update_fullbackup\.sh|modules/lib_common\.sh|tests/test_sicherungsname\.sh|tests/gegenprobe_sicherungsname\.sh)$'; then
+    stufe Sicherungsname bash tests/test_sicherungsname.sh
+    hat '^(modules/10-update_fullbackup\.sh|tests/(test_sicherungsname|gegenprobe_sicherungsname)\.sh)$' && stufe Gegenprobe-Sicherungsname bash tests/gegenprobe_sicherungsname.sh
+fi
+if hat '^(pc/pi-shrink\.sh|tests/test_pishrink_altname\.sh|tests/gegenprobe_pishrink_altname\.sh)$'; then
+    stufe pishrink-Altname bash tests/test_pishrink_altname.sh
+    stufe Gegenprobe-pishrink-Altname bash tests/gegenprobe_pishrink_altname.sh
 fi
 if hat '^(install\.sh|modules/10-update_fullbackup\.sh|tests/test_install_ziel\.sh|tests/gegenprobe_install_ziel\.sh)$'; then
     stufe install-Ziel bash tests/test_install_ziel.sh

@@ -1,15 +1,15 @@
 # ---------------------------------------------------------------------------
-# Konfiguration fuer pihole-shrink.sh -- liegt IN der WSL-Distribution.
+# Konfiguration fuer pi-shrink.sh -- liegt IN der WSL-Distribution.
 #
 # Einrichtung, einmalig, in der WSL-Shell als root:
 #
-#   cp pihole-shrink.conf.example /etc/pihole-shrink.conf
-#   chmod 0644 /etc/pihole-shrink.conf
-#   nano /etc/pihole-shrink.conf          # Adresse und Freigabe eintragen
+#   cp pi-shrink.conf.example /etc/pi-shrink.conf
+#   chmod 0644 /etc/pi-shrink.conf
+#   nano /etc/pi-shrink.conf          # Adresse und Freigabe eintragen
 #
-#   printf 'username=%s\npassword=%s\n' BENUTZER PASSWORT > /etc/pihole-shrink.cred
-#   chmod 0600 /etc/pihole-shrink.cred
-#   chown root:root /etc/pihole-shrink.cred
+#   printf 'username=%s\npassword=%s\n' BENUTZER PASSWORT > /etc/pi-shrink.cred
+#   chmod 0600 /etc/pi-shrink.cred
+#   chown root:root /etc/pi-shrink.cred
 #
 # Die Zugangsdaten stehen bewusst in einer eigenen Datei mit 0600 -- diese
 # Datei hier enthaelt kein Geheimnis und darf lesbar sein.
@@ -22,7 +22,7 @@ NAS_HOST="192.0.2.10"              # IP oder Name des NAS
 NAS_SHARE="<freigabe>"             # Freigabename, ohne Schraegstriche
 NAS_VERS="3.0"
 NAS_MNT="/mnt/nas_backup"
-NAS_CRED="/etc/pihole-shrink.cred"
+NAS_CRED="/etc/pi-shrink.cred"
 
 # "hard": bei Zeitueberschreitung wartet der CIFS-Client, statt aufzugeben.
 # Die Vorgabe "soft" liefert stattdessen einen I/O-Fehler -- was beim Umgang
@@ -41,6 +41,6 @@ TINY_KEEP="3"                          # wie viele geschrumpfte Staende bleiben
 # --- Lokal in der WSL-Distribution -----------------------------------------
 # Hier wird gearbeitet. Nicht auf dem NAS: losetup und e2fsck brauchen echte
 # Blockzugriffe, und ueber SMB scheitert genau das.
-WORK_DIR="/var/tmp/pihole-shrink"
-LOG="/var/log/pihole-shrink.log"
-LOCK="/var/lock/pihole-shrink.lock"
+WORK_DIR="/var/tmp/pi-shrink"
+LOG="/var/log/pi-shrink.log"
+LOCK="/var/lock/pi-shrink.lock"

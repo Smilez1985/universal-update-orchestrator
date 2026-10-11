@@ -15,7 +15,7 @@ Nur Vorhaben, nach Priorität.
 - Melder für woa-l (liegt bei woa-l, `melder/50-woa-l.sh`)
 
 ## 5. Installer / Uninstaller
-- Trockenlauf und Übernahme einmal echt auf dem pihole (dabei Arbeitsverzeichnis 0711 und Prüfkopie als caddy echt messen)
+- Trockenlauf und Übernahme einmal echt auf dem Host-Gerät (dabei Arbeitsverzeichnis 0711 und Prüfkopie als caddy echt messen)
 - Bezug über das höchste `vX.Y.Z`-Tag mit sha256 (Aufruf ohne geklontes Repo)
 
 ## 6. Zustand
@@ -23,6 +23,7 @@ Nur Vorhaben, nach Priorität.
 
 ## 7. Mitgelieferte Module (E9)
 - Einmal echt auf dem Gerät: pishrink-Ablage auf dem NAS, PC-Teil holt sie
+- PC-Teil auf dem eingerichteten PC auf `pi-shrink` umstellen (Aufgabenplaner, `C:\ProgramData\PiShrink`, `/etc/pi-shrink.conf`); bis dahin läuft es unter dem alten Namen weiter
 
 ## 8. Vorlagen (U16)
 - pihole-Beispiel einmal echt auf dem Gerät: Trockenlauf und `--staende` gegen die vorhandenen Sicherungen

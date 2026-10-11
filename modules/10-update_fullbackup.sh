@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # uuo-modul:   fullbackup
-# uuo-fassung: 0.0.4
+# uuo-fassung: 0.0.5
 # uuo-projekt: uuo
 # uuo-rolle:   sicherung
 #
@@ -102,7 +102,16 @@ WORK_DIR="${WORK_DIR:-/var/backups/fullbackup}"
 # dem Lauf aufs Ziel und werden danach entfernt. uuo --aufraeumen laesst
 # fullbackup-snap.* stehen, solange ein uuo-Lauf die Sperre haelt (U20).
 SNAP_BASIS="${SNAP_BASIS:-${UUO_SNAP_BASIS:-/var/tmp}}"
-IMG_NAME="${IMG_NAME:-pihole.img}"
+# Namen der Sicherungen kommen vom Geraet, nicht aus dem Repo (DESIGN U17).
+# Bereinigt auf [A-Za-z0-9._-]; bleibt nichts uebrig, bricht die
+# Vorpruefung ab (rc 10), statt einen Namen zu raten.
+HOST_NAME="${HOST_NAME:-$(hostname -s 2>/dev/null || hostname 2>/dev/null)}"
+HOST_NAME="$(printf '%s' "$HOST_NAME" | tr -c 'A-Za-z0-9._-' '_')"
+HOST_NAME="${HOST_NAME##[._-]}"
+IMG_NAME="${IMG_NAME:-${HOST_NAME}.img}"
+# Stempel JJJJMMTT-HHMMSS als Muster: die Historie raeumt nur, was sicher
+# von diesem Geraet stammt (nicht die von <name>-2 auf demselben Ziel).
+STEMPEL_MUSTER='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
 IMG_SIZE_GB="${IMG_SIZE_GB:-10}"
 STAND_DATEI="${STAND_DATEI:-${WORK_DIR}/.systemstand}"
 FORCE_FULL="${FORCE_FULL:-0}"
@@ -168,6 +177,7 @@ pruefe_werkzeuge() {
         "") log_err "ZIEL_ART nicht gesetzt (smb, usb oder lokal) -- ${FULLBACKUP_CONF} fehlt oder ist unvollstaendig"; fehlt=1 ;;
         *)  log_err "ZIEL_ART unbekannt: ${ZIEL_ART} (smb, usb oder lokal)"; fehlt=1 ;;
     esac
+    [ -n "$HOST_NAME" ] || { log_err "Geraetename nicht feststellbar (hostname leer) -- HOST_NAME in ${FULLBACKUP_CONF} setzen"; fehlt=1; }
     for t in $werkzeuge; do
         p="$(command -v "$t" 2>/dev/null || ls /sbin/"$t" /usr/sbin/"$t" 2>/dev/null | head -1)"
         [ -z "$p" ] && { log_err "Werkzeug fehlt: $t"; fehlt=1; }
@@ -309,7 +319,7 @@ db_snapshots() {
 datenstand_sichern() {
     local stamp ziel
     stamp="$(date '+%Y%m%d-%H%M%S')"
-    ziel="${DATA_DIR}/pihole-data-${stamp}.tgz"
+    ziel="${DATA_DIR}/${HOST_NAME}-data-${stamp}.tgz"
 
     local -a vorhanden=()
     local p
@@ -340,8 +350,8 @@ datenstand_sichern() {
     fi
     log_ok "Datenstand: $(basename "$ziel") ($(sudo du -h "$ziel" | cut -f1))"
 
-    sudo bash -c "ls -1t '${DATA_DIR}'/pihole-data-*.tgz 2>/dev/null | tail -n +$((DATA_KEEP + 1)) | xargs -r rm -f"
-    log "        Historie Data: $(sudo bash -c "ls -1 '${DATA_DIR}'/pihole-data-*.tgz 2>/dev/null | wc -l") Stand(e), Grenze ${DATA_KEEP}"
+    sudo bash -c "ls -1t '${DATA_DIR}'/'${HOST_NAME}'-data-${STEMPEL_MUSTER}.tgz 2>/dev/null | tail -n +$((DATA_KEEP + 1)) | xargs -r rm -f"
+    log "        Historie Data: $(sudo bash -c "ls -1 '${DATA_DIR}'/'${HOST_NAME}'-data-${STEMPEL_MUSTER}.tgz 2>/dev/null | wc -l") Stand(e), Grenze ${DATA_KEEP}"
     return 0
 }
 
@@ -582,7 +592,7 @@ warte_auf_ziel() {
 image_uebertragen() {
     local img="$1" stamp ziel part gesamt bs abschnitte i=0 fehl=0 fehler a b
     stamp="$(date '+%Y%m%d-%H%M%S')"
-    ziel="${FULL_DIR}/pihole-${stamp}.img"
+    ziel="${FULL_DIR}/${HOST_NAME}-${stamp}.img"
     part="${ziel}.part"
     bs=$((4 * 1024 * 1024))
     gesamt="$(sudo stat -c %s "$img")"
@@ -591,7 +601,7 @@ image_uebertragen() {
 
     # Reste frueherer abgebrochener Laeufe: sie tragen einen anderen
     # Zeitstempel und waeren nie fortsetzbar.
-    sudo bash -c "rm -f '${FULL_DIR}'/pihole-*.img.part" 2>/dev/null
+    sudo bash -c "rm -f '${FULL_DIR}'/'${HOST_NAME}'-${STEMPEL_MUSTER}.img.part" 2>/dev/null
 
     log "        Uebertragung aufs Ziel ($((gesamt / 1024 / 1024 / 1024)) GB in ${abschnitte} Abschnitten a ${UEB_ABSCHNITT_MB} MB, ohne Loecher)"
     while [ "$i" -lt "$abschnitte" ]; do
@@ -634,8 +644,8 @@ image_uebertragen() {
 
     # Erst NACH der geglueckten Uebertragung aufraeumen: der alte Stand ist
     # bis dahin der einzige, den es gibt.
-    sudo bash -c "ls -1t '${FULL_DIR}'/pihole-*.img 2>/dev/null | tail -n +$((FULL_KEEP + 1)) | xargs -r rm -f"
-    log "        Historie full: $(sudo bash -c "ls -1 '${FULL_DIR}'/pihole-*.img 2>/dev/null | wc -l") Stand(e), Grenze ${FULL_KEEP}"
+    sudo bash -c "ls -1t '${FULL_DIR}'/'${HOST_NAME}'-${STEMPEL_MUSTER}.img 2>/dev/null | tail -n +$((FULL_KEEP + 1)) | xargs -r rm -f"
+    log "        Historie full: $(sudo bash -c "ls -1 '${FULL_DIR}'/'${HOST_NAME}'-${STEMPEL_MUSTER}.img 2>/dev/null | wc -l") Stand(e), Grenze ${FULL_KEEP}"
     return 0
 }
 
@@ -705,6 +715,7 @@ if [ "$DRY_RUN" = "1" ]; then
     log "TROCKENLAUF -- es wird nichts eingehaengt, angelegt oder geschrieben"
     ziel_erreichbar || { log_err "Trockenlauf: Ziel nicht erreichbar"; exit 10; }
     STAND_NEU="$(vollimage_noetig)" && NOETIG=1 || NOETIG=0
+    log "    Name:           ${HOST_NAME}  (${HOST_NAME}-data-<stempel>.tgz, ${HOST_NAME}-<stempel>.img)"
     log "    Datenstand:     ${DATA_DIR}  (immer, Historie ${DATA_KEEP})"
     log "    Vollimage:      ${FULL_DIR}  (Historie ${FULL_KEEP}) -- diesmal $([ "$NOETIG" = "1" ] && echo "FAELLIG" || echo "nicht noetig")"
     log "    Arbeits-Image:  ${IMG}  (lokal, ${IMG_SIZE_GB} GB, inkrementell)"
