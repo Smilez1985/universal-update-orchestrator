@@ -1,6 +1,6 @@
 #!/bin/bash
 # uuo-modul:   <name>
-# uuo-fassung: 0.0.2
+# uuo-fassung: 0.0.3
 # uuo-projekt: <projekt>
 #
 # Aus templates/modul.sh.template (uuo, DESIGN U16). So entsteht ein Modul:
@@ -10,8 +10,8 @@
 #      kopieren und ausfuellen
 # Der Ablauf unten wird nicht geaendert. Was eine Software zusaetzlich
 # braucht, gehoert in eine Einhaengestelle der Konfiguration (vor_sicherung,
-# pruef_vorbereiten, vor_tausch, nach_tausch, zusatz_pruefung) -- nicht in
-# eine Kopie hier.
+# pruef_vorbereiten, vor_tausch, nach_tausch, zusatz_pruefung, nach_rueckweg)
+# -- nicht in eine Kopie hier.
 #
 # Ablauf (U14): Gate -> sichern -> laden -> pruefen (als Dienstbenutzer,
 # auf einer Kopie mit den Rechten des Originals) -> tauschen -> pruefen
@@ -64,6 +64,9 @@ QUELLE_ART=""; ZIEL=""; DIENST=""; DIENST_BENUTZER=""; HEALTH_URL=""
 declare -a VERSION_ARGS=(--version) PRUEF_ARGS=()
 GH_REPO=""; ASSET_MUSTER=""; FORMAT="binaer"; PFAD_IM_PAKET=""; DOWNLOAD_URL=""
 PAKET=""; PAKET_HALTEN=""
+BINAER_QUELLE=""; IMAGE=""; PFAD_IM_IMAGE=""
+REGISTRY="${REGISTRY:-https://registry-1.docker.io/v2}"
+REGISTRY_AUTH="${REGISTRY_AUTH:-https://auth.docker.io/token?service=registry.docker.io&scope=repository}"
 SKRIPT_URL=""; VERSION_MUSTER='version="\{0,1\}v\{0,1\}\([0-9][0-9.]*\)'
 UPDATE_BEFEHL=""; declare -a SICHERUNG_PFADE=()
 GH_API="${GH_API:-https://api.github.com}"
@@ -72,6 +75,7 @@ pruef_vorbereiten() { :; }
 vor_tausch()      { :; }
 nach_tausch()     { :; }
 zusatz_pruefung() { :; }
+nach_rueckweg()   { :; }
 
 KONF="${UUO_MODUL_KONF_DIR:-/etc/uuo/module}/${NAME}.conf"
 if [ ! -r "$KONF" ]; then
@@ -87,7 +91,13 @@ case "$QUELLE_ART" in
                     case "$FORMAT" in binaer) ;; deb|tar.gz) [ -n "$PFAD_IM_PAKET" ] \
                         || { log_err "FORMAT ${FORMAT} braucht PFAD_IM_PAKET (fester Pfad, U14.3)"; exit 1; } ;;
                         *) log_err "FORMAT unbekannt: ${FORMAT}"; exit 1 ;; esac ;;
-    apt)            [ -n "$PAKET" ] || { log_err "apt braucht PAKET (${KONF})"; exit 1; } ;;
+    apt)            [ -n "$PAKET" ] || { log_err "apt braucht PAKET (${KONF})"; exit 1; }
+                    case "$BINAER_QUELLE" in
+                        "") ;;
+                        container) [ -n "$IMAGE" ] && [ -n "$PFAD_IM_IMAGE" ] && [ -n "$ZIEL" ] \
+                            || { log_err "BINAER_QUELLE container braucht IMAGE, PFAD_IM_IMAGE, ZIEL (${KONF})"; exit 1; } ;;
+                        *) log_err "BINAER_QUELLE unbekannt: ${BINAER_QUELLE}"; exit 1 ;;
+                    esac ;;
     skript)         [ -n "$SKRIPT_URL" ] && [ -n "$ZIEL" ] || { log_err "skript braucht SKRIPT_URL und ZIEL (${KONF})"; exit 1; } ;;
     eigener-updater) [ -n "$UPDATE_BEFEHL" ] && [ "${#SICHERUNG_PFADE[@]}" -gt 0 ] \
                         || { log_err "eigener-updater braucht UPDATE_BEFEHL und SICHERUNG_PFADE (${KONF})"; exit 1; } ;;
@@ -163,7 +173,8 @@ fassung_skript() { sed -n "s/.*${VERSION_MUSTER}.*/\1/p" "$1" 2>/dev/null | head
 fassung_ist() {
     case "$QUELLE_ART" in
         skript) [ -f "$ZIEL" ] && fassung_skript "$ZIEL" ;;
-        apt)    LC_ALL=C apt-cache policy "$PAKET" 2>/dev/null | awk '/Installed:/ {print $2}' ;;
+        apt)    if [ -n "$BINAER_QUELLE" ]; then [ -x "$ZIEL" ] && fassung_bin "$ZIEL"
+                else LC_ALL=C apt-cache policy "$PAKET" 2>/dev/null | awk '/Installed:/ {print $2}'; fi ;;
         *)      [ -n "$ZIEL" ] && [ -x "$ZIEL" ] && fassung_bin "$ZIEL" ;;
     esac
 }
@@ -172,6 +183,43 @@ ausgabe_kurz() { printf '%s' "$1" | tail -n 3 | tr '\n' ' '; }
 dienst_stop()  { [ -n "$DIENST" ] && { run "stop ${DIENST}" sudo systemctl stop "$DIENST" || true; }; return 0; }
 dienst_start() { [ -n "$DIENST" ] && { run "start ${DIENST}" sudo systemctl start "$DIENST" || true; }; return 0; }
 halten() { [ -n "$PAKET_HALTEN" ] && [ "$DRY_RUN" != "1" ] && sudo apt-mark hold "$PAKET_HALTEN" >/dev/null 2>&1; return 0; }
+
+# Programm aus einem Container-Image holen, ohne Docker (Registry-API).
+# Layer von hinten nach vorn, je einer auf der Platte (Geraete mit wenig RAM).
+json() { python3 -c "import json,sys
+try: d=json.load(sys.stdin)
+except Exception: sys.exit(1)
+$1" 2>/dev/null; }
+aus_image() {  # aus_image <tag> -> Pfad auf stdout
+    local tag="$1" tok idx dig lay pfad="${PFAD_IM_IMAGE#/}" oci f i
+    case "$ARCH" in arm64|amd64) oci="$ARCH" ;; *) log_err "Architektur ${ARCH}: keine Abbildung auf das Image -- Bestand unveraendert"; return 1 ;; esac
+    tok="$(curl -fsSL --max-time 30 "${REGISTRY_AUTH}:${IMAGE}:pull" 2>/dev/null | json 'print(d["token"])')"
+    [ -n "$tok" ] || { log_err "Kein Registry-Token fuer ${IMAGE} -- Bestand unveraendert"; return 1; }
+    dig="$(curl -fsSL --max-time 30 -H "Authorization: Bearer ${tok}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+            "${REGISTRY}/${IMAGE}/manifests/${tag}" 2>/dev/null \
+          | json "print(next(m['digest'] for m in d.get('manifests',[]) if m.get('platform',{}).get('os')=='linux' and m.get('platform',{}).get('architecture')=='${oci}'))")"
+    [ -n "$dig" ] || { log_err "Kein linux/${oci}-Manifest fuer ${IMAGE}:${tag} -- Bestand unveraendert"; return 1; }
+    local -a lagen=()
+    while IFS= read -r lay; do [ -n "$lay" ] && lagen+=("$lay"); done < <(curl -fsSL --max-time 30 -H "Authorization: Bearer ${tok}" \
+            -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+            "${REGISTRY}/${IMAGE}/manifests/${dig}" 2>/dev/null | json 'print("\n".join(l["digest"] for l in d.get("layers",[])))')
+    [ "${#lagen[@]}" -gt 0 ] || { log_err "Manifest ${dig:0:19}... nennt keine Layer -- Bestand unveraendert"; return 1; }
+    mkdir -p "${TMP_DIR}/image"; f="${TMP_DIR}/layer"
+    for ((i = ${#lagen[@]} - 1; i >= 0; i--)); do
+        if ! curl -fsSL --max-time 600 -H "Authorization: Bearer ${tok}" "${REGISTRY}/${IMAGE}/blobs/${lagen[$i]}" -o "$f" 2>/dev/null; then
+            log_err "Layer ${lagen[$i]:0:19}... nicht ladbar -- Bestand unveraendert"; rm -f "$f"; return 1
+        fi
+        if tar tf "$f" 2>/dev/null | grep -qxF -- "$pfad"; then
+            tar xf "$f" -C "${TMP_DIR}/image" "$pfad" 2>/dev/null; rm -f "$f"
+            [ -s "${TMP_DIR}/image/${pfad}" ] || { log_err "${pfad} aus Layer ${lagen[$i]:0:19}... nicht auspackbar -- Bestand unveraendert"; return 1; }
+            log "Aus ${IMAGE}:${tag} (linux/${oci}) geholt: /${pfad}"
+            printf '%s' "${TMP_DIR}/image/${pfad}"; return 0
+        fi
+        rm -f "$f"
+    done
+    log_err "/${pfad} in keinem Layer von ${IMAGE}:${tag} -- Bestand unveraendert"; return 1
+}
 
 TMP_DIR=""; PRUEF_DIR=""
 aufraeumen() {
@@ -204,8 +252,17 @@ case "$QUELLE_ART" in
         [ -n "$NEU" ] || { log_err "Fassung im neuen Skript nicht lesbar -- Bestand unveraendert"; exit 1; }
         ;;
     apt)
-        [ -n "$CUR" ] || { log_err "apt-cache policy ${PAKET}: installierte Fassung nicht lesbar"; exit 1; }
-        if apt_upgrade_available "$PAKET"; then NEU="$(apt_candidate_version "$PAKET")"; else NEU="$CUR"; fi
+        if [ -n "$BINAER_QUELLE" ]; then
+            # Gate ueber das Binary, nicht das Paket: nach einem Rollback ist das
+            # Paket neu und das Binary alt -- apt saehe dann nichts mehr zu tun.
+            [ -n "$CUR" ] || { log_err "Laufende Fassung nicht lesbar (${ZIEL} ${VERSION_ARGS[*]}) -- Gate kann nicht entscheiden"; exit 1; }
+            NEU="$(apt_candidate_version "$PAKET")"; NEU="${NEU#*:}"; NEU="${NEU%%-*}"
+            [ -n "$NEU" ] && [ "$NEU" != "(none)" ] \
+                || { log_warn "apt-Kandidat fuer ${PAKET} nicht lesbar -- Update verschoben, Bestand unveraendert"; exit 0; }
+        else
+            [ -n "$CUR" ] || { log_err "apt-cache policy ${PAKET}: installierte Fassung nicht lesbar"; exit 1; }
+            if apt_upgrade_available "$PAKET"; then NEU="$(apt_candidate_version "$PAKET")"; else NEU="$CUR"; fi
+        fi
         ;;
     eigener-updater)
         NEU="(entscheidet der Updater)"
@@ -221,9 +278,11 @@ fi
 # Gesichert wird der laufende Stand, sobald feststeht, dass es etwas zu tun
 # gibt. Scheitert danach Laden oder Pruefen, bleibt die Sicherung liegen
 # (BACKUP_KEEP raeumt); scheitert der Lauf mittendrin, ist sie schon da.
+# Der Stempel steht vor vor_sicherung fest: was sie sichert (Datenbank),
+# traegt denselben wie das Binary.
+BACKUP_STAMP="${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}"; export BACKUP_STAMP
 vor_sicherung || { log_err "vor_sicherung gescheitert -- Bestand unveraendert"; exit 1; }
 BAK=""; BAK_TREE=""
-BACKUP_STAMP="${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}"; export BACKUP_STAMP
 if [ "$QUELLE_ART" = eigener-updater ]; then
     BAK_TREE="$(backup_tree "$NAME" "${SICHERUNG_PFADE[@]}")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
 elif [ -n "$ZIEL" ]; then
@@ -260,6 +319,12 @@ if [ "$QUELLE_ART" = github-release ]; then
     fi
 elif [ "$QUELLE_ART" = skript ]; then
     NEW="${TMP_DIR}/neu"
+elif [ "$BINAER_QUELLE" = container ]; then
+    if [ "$DRY_RUN" = "1" ]; then
+        log "TROCKEN wuerde holen: ${IMAGE}:${NEU} (linux/${ARCH}) /${PFAD_IM_IMAGE#/}"
+    else
+        NEW="$(aus_image "$NEU")" || exit 1
+    fi
 fi
 
 # --- 4. pruefen (vor dem Tausch) --------------------------------------------
@@ -329,6 +394,7 @@ rueckweg() {  # rueckweg <grund>
     else
         log_err "Rollback misslungen oder nicht moeglich -- ${NAME} braucht Handarbeit. Backup: ${BAK:-${BAK_TREE:-keins}}"
     fi
+    nach_rueckweg
     exit 1
 }
 
@@ -350,7 +416,15 @@ case "$QUELLE_ART" in
     apt)
         [ -n "$PAKET_HALTEN" ] && run "apt-mark unhold" sudo apt-mark unhold "$PAKET_HALTEN" >/dev/null 2>&1
         run "apt install --only-upgrade" sudo env DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y "$PAKET" \
-            || rueckweg "apt-Upgrade fehlgeschlagen" ;;
+            || rueckweg "apt-Upgrade fehlgeschlagen"
+        if [ "$BINAER_QUELLE" = container ]; then
+            # Der Postinst kann den Dienst mit dem Distro-Binary neu gestartet
+            # haben: nach dem Ueberlagern erneut stoppen, dann startet unten das neue.
+            if [ "$DRY_RUN" != "1" ]; then
+                { sudo install -m 0755 "$NEW" "${ZIEL}.uuo-neu" && sudo mv -f "${ZIEL}.uuo-neu" "$ZIEL"; } || rueckweg "Ueberlagern des Binarys fehlgeschlagen"
+            fi
+            dienst_stop
+        fi ;;
     eigener-updater)
         run "Updater" sudo sh -c "$UPDATE_BEFEHL" || rueckweg "Updater meldet Fehler" ;;
 esac

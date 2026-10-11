@@ -25,10 +25,9 @@ Nur Vorhaben, nach Priorität.
 - Einmal echt auf dem Gerät: pishrink-Ablage auf dem NAS, PC-Teil holt sie
 
 ## 8. Vorlagen (U16)
-- vaultwarden und pihole als ausgefüllte Konfigurationen nachbauen und gegen das Original im Trockenlauf vergleichen (caddy und headscale liegen vor)
-- headscale-Beispiel einmal echt auf dem Gerät im Trockenlauf, dazu configtest gegen die Datenbank-Kopie
+- pihole als ausgefüllte Konfiguration nachbauen und gegen das Original im Trockenlauf vergleichen (caddy, headscale, vaultwarden liegen vor)
+- vaultwarden-Beispiel einmal echt auf dem Gerät: Trockenlauf und Bezug aus dem Image (nur das Holen, ohne Tausch)
 - `fullbackup` auf die Sicherungsvorlage umstellen
-- Lieferform Container-Registry (vaultwarden holt das Binary aus dem Image) als eigene `QUELLE_ART` oder Einhängestelle
 
 ## 9. woa-l
 - Kurzbefehle (U19, `cls`) im woa-l-Installer übernehmen, nur wo es sie nicht gibt

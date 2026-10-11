@@ -308,3 +308,66 @@ restore_tree() {
     sudo tar xzf "$bak" -C / || { log_err "Entpacken fehlgeschlagen"; return 1; }
     log_ok "Archiv zurueckgespielt -- Dienste pruefen und ggf. neu starten"
 }
+
+# --- db_sichern_mariadb <name> <env-datei> [behalten]  ->  Pfad auf stdout --
+# Aus dem Bestand (vaultwarden), DESIGN U16. Liest DATABASE_URL aus der
+# Env-Datei; nur mysql:// und mariadb:// werden gesichert. Ohne URL oder bei
+# einer anderen Datenbank: nichts zu tun, rc 0, keine Ausgabe.
+# Das Passwort geht NIE als Argument an den Client: Kommandozeilen sind fuer
+# jeden Prozess lesbar. Stattdessen eine Optionsdatei mit 0600, die sofort
+# nach dem Dump verschwindet. Ein gzip, das sich nicht lesen laesst, ist
+# kein Backup -- also gzip -t. Behalten werden die neuesten <behalten> (2).
+db_sichern_mariadb() {
+    local name="$1" envfile="$2" keep="${3:-2}" url creds user pass hostport host port db dest cfg ok=0
+    if ! sudo test -r "$envfile"; then
+        log_err "Env-Datei nicht lesbar (${envfile}) -- Datenbank nicht sicherbar"
+        return 1
+    fi
+    url="$(sudo grep -E '^DATABASE_URL=' "$envfile" 2>/dev/null | head -1 | cut -d= -f2-)"
+    url="${url%\"}"; url="${url#\"}"
+    if [ -z "$url" ]; then
+        log "Kein DATABASE_URL in ${envfile} -- keine Server-Datenbank, kein Dump"
+        return 0
+    fi
+    case "$url" in
+        mysql://*|mariadb://*) ;;
+        *) log_warn "DATABASE_URL ist kein MySQL/MariaDB (${url%%://*}://...) -- Dump uebersprungen"; return 0 ;;
+    esac
+    creds="${url#*://}"
+    user="${creds%%:*}"; creds="${creds#*:}"
+    pass="${creds%@*}"; hostport="${creds##*@}"
+    db="${hostport##*/}"; db="${db%%\?*}"; hostport="${hostport%%/*}"
+    host="${hostport%%:*}"; port="${hostport##*:}"
+    [ "$port" = "$host" ] && port=3306
+    dest="${BACKUP_DIR}/${name}-db.${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}.sql.gz"
+    if [ "$DRY_RUN" = "1" ]; then
+        log "TROCKEN wuerde sichern: Datenbank ${db} -> ${dest}"
+        printf '%s\n' "$dest"
+        return 0
+    fi
+    ensure_backup_dir || return 1
+    command -v mariadb-dump >/dev/null 2>&1 || { log_err "mariadb-dump fehlt -- Datenbank nicht sicherbar"; return 1; }
+    # Im Arbeitsverzeichnis von uuo, nicht in $TMPDIR: das kann ins Leere zeigen.
+    cfg="$(mktemp "${UUO_TMP:-/tmp}/uuo-db.XXXXXX" 2>/dev/null)"
+    [ -n "$cfg" ] && [ -f "$cfg" ] || { log_err "Keine Optionsdatei anlegbar (mktemp) -- Datenbank nicht sicherbar"; return 1; }
+    chmod 600 "$cfg"
+    printf '[client]\nuser=%s\npassword=%s\nhost=%s\nport=%s\n' "$user" "$pass" "$host" "$port" >"$cfg"
+    if mariadb-dump --defaults-extra-file="$cfg" --single-transaction --quick \
+            --routines --events --databases "$db" 2>/dev/null | gzip -c | sudo tee "$dest" >/dev/null; then
+        ok=1
+    fi
+    shred -u "$cfg" 2>/dev/null || rm -f "$cfg"
+    if [ "$ok" != 1 ] || ! sudo test -s "$dest"; then
+        log_err "Datenbank-Dump fehlgeschlagen oder leer"
+        sudo rm -f "$dest" 2>/dev/null
+        return 1
+    fi
+    if ! sudo gzip -t "$dest" 2>/dev/null; then
+        log_err "Dump ist unlesbar und damit wertlos: ${dest}"
+        sudo rm -f "$dest" 2>/dev/null
+        return 1
+    fi
+    log_ok "Datenbank gesichert: ${dest}"
+    sudo sh -c "ls -1t '${BACKUP_DIR}/${name}-db.'*.sql.gz 2>/dev/null | tail -n +$((keep + 1)) | xargs -r rm -f" 2>/dev/null
+    printf '%s\n' "$dest"
+}

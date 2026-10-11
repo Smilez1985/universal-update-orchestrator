@@ -69,6 +69,10 @@ if hat '^(templates/modul\.sh\.template|templates/beispiele/headscale\.conf\.exa
     stufe Beispiel-headscale bash tests/test_beispiel_headscale.sh
     hat '^tests/(test_beispiel_headscale|gegenprobe_beispiel_headscale)\.sh$' && stufe Gegenprobe-Beispiel-headscale bash tests/gegenprobe_beispiel_headscale.sh
 fi
+if hat '^(templates/modul\.sh\.template|templates/beispiele/vaultwarden\.conf\.example|modules/lib_common\.sh|tests/test_beispiel_vaultwarden\.sh|tests/gegenprobe_beispiel_vaultwarden\.sh)$'; then
+    stufe Beispiel-vaultwarden bash tests/test_beispiel_vaultwarden.sh
+    hat '^tests/(test_beispiel_vaultwarden|gegenprobe_beispiel_vaultwarden)\.sh$' && stufe Gegenprobe-Beispiel-vaultwarden bash tests/gegenprobe_beispiel_vaultwarden.sh
+fi
 if hat '^(templates/uuo-aufraeumen\.sh|templates/uuo-herunterfahren\.sh|templates/kurzbefehle\.sh|tests/test_aufraeumen\.sh|tests/gegenprobe_aufraeumen\.sh)$'; then
     stufe Aufraeumen bash tests/test_aufraeumen.sh
     hat '^tests/(test_aufraeumen|gegenprobe_aufraeumen)\.sh$' && stufe Gegenprobe-Aufraeumen bash tests/gegenprobe_aufraeumen.sh

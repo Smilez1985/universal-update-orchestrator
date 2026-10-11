@@ -572,6 +572,41 @@ Repo kopiert. Platzhalter wie `<dns-provider>` füllt der Nutzer.
   Der neue Build muss die angeforderte Fassung melden.
 - `apt`: `PAKET`. Gate über `apt-cache policy` (lib_common), Tausch mit
   `apt-get install --only-upgrade`. Gesichert wird `ZIEL` vor dem Tausch.
+  Scheitert apt, läuft der Rollback und das Modul endet mit rc 1; die
+  Kette läuft weiter (§4). Der Bestand (vaultwarden) machte nach einem
+  gescheiterten apt-Upgrade mit dem Binärtausch weiter (Entscheidung
+  11.10.: nicht übernommen).
+- `apt` mit `BINAER_QUELLE="container"`: Das Paket bringt Unit,
+  Benutzer und Dateien, das Programm selbst kommt aus dem offiziellen
+  Container-Image (`IMAGE`, `PFAD_IM_IMAGE` als fester Pfad, U14.3), ohne
+  Docker über die Registry-API. Fall vaultwarden: Das Distro-Binary kann
+  nur SQLite. Dann gilt:
+  - **Gate über die Fassung des Binarys** (`ZIEL VERSION_ARGS`), nicht
+    des Pakets, gegen den apt-Kandidaten ohne Epoche und Revision.
+    Nach einem Rollback ist das Paket neu, das Binary alt; ein Gate
+    über apt meldete dann „nichts zu tun“, und das Update käme nie
+    wieder.
+  - Der Image-Tag ist diese Fassung. Die Architektur wird ermittelt;
+    abgebildet sind `arm64` und `amd64` (gemessen nur `arm64`), jede
+    andere bricht mit Meldung ab.
+  - Das geladene Binary durchläuft dieselbe Prüfung wie bei
+    `github-release` (ELF, meldet die erwartete Fassung, `PRUEF_ARGS`,
+    `zusatz_pruefung`).
+  - Tausch: stoppen → apt → Binary per Nebendatei und `mv` überlagern →
+    **stoppen** → starten. Das zweite Stoppen ist nötig, weil der
+    Postinst des Pakets den Dienst selbst neu starten kann (vaultwarden:
+    `systemctl restart`, gelesen 11.10.) — ein bloßes `start` liefe
+    dann ins Leere, und es liefe das Distro-Binary.
+- Datenbanken sichert eine Bibliotheksfunktion, nicht die
+  Konfiguration: `db_sichern_mariadb <name> <env-datei> [behalten]`
+  (lib_common) liest `DATABASE_URL` aus der Env-Datei, sichert
+  MySQL/MariaDB nach `<BACKUP_DIR>/<name>-db.<stempel>.sql.gz`, prüft
+  das Archiv mit `gzip -t` und behält die neuesten (Vorgabe 2). Der
+  Zugang geht über eine Optionsdatei mit 0600, nie als Argument
+  (Kommandozeilen sind für jeden Prozess lesbar). Ohne `DATABASE_URL`
+  oder bei einer anderen Datenbank: nichts zu tun, rc 0. Aufgerufen
+  aus `vor_sicherung`. `BACKUP_STAMP` steht vor `vor_sicherung` fest,
+  damit Binary und Datenbank denselben Stempel tragen.
 - `skript`: `SKRIPT_URL`. Die Fassung steht in der Datei selbst
   (`VERSION_MUSTER`, Vorgabe `version="…"`). Prüfung: `bash -n`, danach
   `PRUEF_ARGS` falls gesetzt.
@@ -591,10 +626,14 @@ Repo kopiert. Platzhalter wie `<dns-provider>` füllt der Nutzer.
   gewohnten Aufruf.
 - Einhängestellen, in der Konfiguration als Funktion definierbar:
   `vor_sicherung`, `pruef_vorbereiten <pruefdir> <benutzer>`,
-  `vor_tausch`, `nach_tausch`, `zusatz_pruefung <neu>`.
+  `vor_tausch`, `nach_tausch`, `zusatz_pruefung <neu>`,
+  `nach_rueckweg`.
   Ein rc ≠ 0 aus `vor_*`, `pruef_vorbereiten` oder `zusatz_pruefung`
   bricht ab, Bestand unverändert; aus `nach_tausch` löst er den
-  Rollback aus.
+  Rollback aus. `nach_rueckweg` läuft nach jedem Rollback, ihr rc
+  ändert nichts; sie nennt, was der Rollback nicht zurückholt (z. B.
+  eine schon migrierte Datenbank und den Dump dazu). Eine Datenbank
+  spielt uuo nie selbst zurück.
 - `pruef_vorbereiten` läuft nur, wenn `PRUEF_ARGS` gesetzt ist, nach
   dem Anlegen der Prüfkopie und vor `PRUEF_ARGS`. Sie legt in das
   Prüfverzeichnis, was die Prüfung außer dem Binary braucht — etwa eine

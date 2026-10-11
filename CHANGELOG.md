@@ -15,6 +15,10 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Warnung, wenn das Ziel auf dem Systemdatenträger liegt oder ein USB-Ziel FAT32 ist
 - Beispielkonfiguration für caddy zur Modulvorlage (`templates/beispiele/caddy.conf.example`)
 - Beispielkonfiguration für headscale zur Modulvorlage (`templates/beispiele/headscale.conf.example`), Prüfung gegen eine Kopie der Datenbank
+- Beispielkonfiguration für vaultwarden zur Modulvorlage (`templates/beispiele/vaultwarden.conf.example`)
+- Modulvorlage: Programm aus einem Container-Image über ein apt-Paket legen (`BINAER_QUELLE="container"`), ohne Docker
+- `db_sichern_mariadb` in der Bibliothek: Datenbank vor dem Tausch sichern, mit demselben Stempel wie das Programm
+- Einhängestelle `nach_rueckweg` in der Modulvorlage: nennt nach einem Rollback, was er nicht zurückholt
 - Einhängestelle `pruef_vorbereiten` und Platzhalter `{pruefdir}` in der Modulvorlage: die Prüfung kann mit Kopien von Daten arbeiten statt mit den echten
 - `uuo --staende <modul>` und `uuo --rollback <modul> [stand]`: gesicherte Stände zeigen und zurückholen
 - `uuo --erzwingen <modul>`: Neubezug auch bei gleicher Fassung
@@ -49,6 +53,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Sicherungsvorlage `templates/sicherung.sh.template` mit Konfiguration: Datenstand, wahlweise Vollstand, Reparatur
 
 ### Geändert
+- Scheitert apt in einem Modul aus der Vorlage, rollt nur dieses Modul zurück und bricht ab; die übrigen Module laufen weiter
 - Die Modulvorlage sichert vor dem Laden statt nach der Prüfung
 - Die Prüfkopie bekommt Eigentümer und Rechte des Originals; kann der Dienstbenutzer sie nicht ausführen, sagt die Meldung das
 - Alte Schalter wie `FORCE_CADDY=1` wirken in Modulen aus der Vorlage weiter

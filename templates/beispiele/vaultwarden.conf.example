@@ -1,0 +1,58 @@
+# vaultwarden.conf -- ausgefuellte Konfiguration fuer templates/modul.sh.template
+# (DESIGN U16, ROADMAP 8). Nachbau von update_vaultwarden.sh aus dem Bestand.
+#
+# Einsatz:
+#   cp templates/modul.sh.template  $UUO_HOME/modules/50-update_vaultwarden.sh
+#   (Kopf: uuo-modul: vaultwarden, uuo-projekt: <projekt>)
+#   cp templates/beispiele/vaultwarden.conf.example  /etc/uuo/module/vaultwarden.conf
+#   ZIEL, VW_ENV und HEALTH_URL an das Geraet anpassen
+#
+# Lieferform: Das Distro-Paket bringt Unit, Benutzer und Web-Vault, sein
+# Binary kann aber nur SQLite. Das offizielle Container-Image liefert ein
+# Binary mit SQLite, MariaDB und PostgreSQL; es wird ohne Docker aus der
+# Registry geholt und ueber das Paket-Binary gelegt. Der Tag folgt dem
+# apt-Kandidaten, damit Paket und Binary dieselbe Fassung tragen.
+#
+# Vor dem Tausch wird die Datenbank gesichert, mit demselben Stempel wie das
+# Binary: Der Rollback tauscht nur das Binary zurueck, vaultwarden migriert
+# das Schema aber bei Fassungsspruengen.
+
+QUELLE_ART="apt"
+PAKET="vaultwarden"
+PAKET_HALTEN="vaultwarden"
+BINAER_QUELLE="container"
+IMAGE="vaultwarden/server"
+PFAD_IM_IMAGE="vaultwarden"
+
+ZIEL="/opt/vaultwarden/vaultwarden"
+DIENST="vaultwarden"
+DIENST_BENUTZER="vaultwarden"
+VERSION_ARGS=(--version)
+# Vorgabe ROCKET_ADDRESS/ROCKET_PORT der Env-Datei
+HEALTH_URL="http://127.0.0.1:8000/alive"
+
+# Env-Datei mit DATABASE_URL (DietPi-Ablage)
+VW_ENV="/mnt/dietpi_userdata/vaultwarden/vaultwarden.env"
+# Nur bewusst abschalten: Datenbank liegt woanders bzw. wurde umgezogen
+VW_DB_SICHERN=1
+VW_BRAUCHT_MARIADB=1
+DB_BEHALTEN=2
+
+DB_DUMP=""
+vor_sicherung() {
+    [ "$VW_DB_SICHERN" = 1 ] || { log_warn "VW_DB_SICHERN=0 -- Datenbank wird NICHT gesichert"; return 0; }
+    DB_DUMP="$(db_sichern_mariadb vaultwarden "$VW_ENV" "$DB_BEHALTEN")"
+}
+
+# Die Datenbank liegt auf MariaDB: ein Build ohne libmariadb startet nicht.
+zusatz_pruefung() {
+    [ "$VW_BRAUCHT_MARIADB" = 1 ] || return 0
+    ldd "$1" 2>/dev/null | grep -q libmariadb \
+        || { log_err "Neuer Build kennt kein MariaDB (libmariadb fehlt)"; return 1; }
+}
+
+nach_rueckweg() {
+    [ -n "$DB_DUMP" ] || return 0
+    log_warn "Hat das Update die Datenbank schon migriert, ist der Dump der Weg zurueck:"
+    log_warn "    zcat ${DB_DUMP} | mariadb --defaults-extra-file=<datei mit Zugang>"
+}
