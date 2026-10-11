@@ -1,6 +1,6 @@
 #!/bin/bash
 # uuo-modul:   <name>
-# uuo-fassung: 0.0.3
+# uuo-fassung: 0.0.4
 # uuo-projekt: <projekt>
 #
 # Aus templates/modul.sh.template (uuo, DESIGN U16). So entsteht ein Modul:
@@ -9,9 +9,9 @@
 #   3. templates/modul.conf.template nach /etc/uuo/module/<name>.conf
 #      kopieren und ausfuellen
 # Der Ablauf unten wird nicht geaendert. Was eine Software zusaetzlich
-# braucht, gehoert in eine Einhaengestelle der Konfiguration (vor_sicherung,
-# pruef_vorbereiten, vor_tausch, nach_tausch, zusatz_pruefung, nach_rueckweg)
-# -- nicht in eine Kopie hier.
+# braucht, gehoert in eine Einhaengestelle der Konfiguration (update_noetig,
+# vor_sicherung, pruef_vorbereiten, vor_tausch, nach_tausch, zusatz_pruefung,
+# nach_rueckweg) -- nicht in eine Kopie hier.
 #
 # Ablauf (U14): Gate -> sichern -> laden -> pruefen (als Dienstbenutzer,
 # auf einer Kopie mit den Rechten des Originals) -> tauschen -> pruefen
@@ -69,6 +69,7 @@ REGISTRY="${REGISTRY:-https://registry-1.docker.io/v2}"
 REGISTRY_AUTH="${REGISTRY_AUTH:-https://auth.docker.io/token?service=registry.docker.io&scope=repository}"
 SKRIPT_URL=""; VERSION_MUSTER='version="\{0,1\}v\{0,1\}\([0-9][0-9.]*\)'
 UPDATE_BEFEHL=""; declare -a SICHERUNG_PFADE=()
+DIENST_STOPPEN=1; PROGRAMM_NAME=""; SICHERUNG_NAME_ALT=""; PROGRAMM_NAME_ALT=""
 GH_API="${GH_API:-https://api.github.com}"
 vor_sicherung()   { :; }
 pruef_vorbereiten() { :; }
@@ -104,6 +105,14 @@ case "$QUELLE_ART" in
     *)              log_err "QUELLE_ART unbekannt oder leer: '${QUELLE_ART}' (${KONF})"; exit 1 ;;
 esac
 
+# Namen der Sicherungen (U16). eigener-updater sichert ein Paar mit einem
+# Stempel: <name>-konfig.<stempel>.tgz und <programm>.<stempel>.
+ARCHIV="${NAME}-konfig"; PROG=""
+if [ "$QUELLE_ART" = eigener-updater ] && [ -n "$ZIEL" ]; then
+    PROG="${PROGRAMM_NAME:-$(basename -- "$ZIEL" | tr '[:upper:]' '[:lower:]')}"
+    [ "$PROG" = "$NAME" ] && PROG="${NAME}-programm"
+fi
+
 # Alter Schaltername des Bestands (FORCE_CADDY usw.) wirkt wie FORCE_UPDATE.
 ALT_FORCE="FORCE_${LOG_TAG//-/_}"
 [ "${!ALT_FORCE:-0}" = "1" ] && FORCE_UPDATE=1
@@ -115,6 +124,70 @@ staende() {  # Pfade der Sicherungen dieses Moduls, neuester zuerst
     sudo sh -c "ls -1t -- '${BACKUP_DIR}/${NAME}.'* '${BACKUP_DIR}/${NAME}-vor-rollback.'* 2>/dev/null" 2>/dev/null
 }
 stand_name() { local b="${1##*/}"; b="${b#"$NAME"}"; b="${b#.}"; b="${b#-}"; printf '%s' "${b%.tgz}"; }
+paare() {  # eigener-updater: je Zeile <stand> <archiv> <programm|->, neuester zuerst
+    local muster="'${BACKUP_DIR}/${ARCHIV}.'*.tgz '${BACKUP_DIR}/${ARCHIV}-vor-rollback.'*.tgz" a b st pr
+    [ -n "$SICHERUNG_NAME_ALT" ] && muster+=" '${BACKUP_DIR}/${SICHERUNG_NAME_ALT}.'*.tgz"
+    sudo sh -c "ls -1t -- ${muster} 2>/dev/null" 2>/dev/null | while IFS= read -r a; do
+        b="${a##*/}"; b="${b%.tgz}"
+        if [ -n "$SICHERUNG_NAME_ALT" ] && [ "${b#"$SICHERUNG_NAME_ALT".}" != "$b" ]; then
+            st="${b#"$SICHERUNG_NAME_ALT".}"; pr="${PROGRAMM_NAME_ALT:+${BACKUP_DIR}/${PROGRAMM_NAME_ALT}.${st}}"
+        else
+            st="${b#"$ARCHIV"}"; pr="${PROG:+${BACKUP_DIR}/${PROG}${st}}"; st="${st#.}"; st="${st#-}"
+        fi
+        { [ -n "$pr" ] && sudo test -s "$pr"; } || pr="-"
+        printf '%s %s %s\n' "$st" "$a" "$pr"
+    done
+}
+# Gestufter Rollback (U16): Stufe 1 nur das Programm; laeuft der Dienst, bleibt
+# das Archiv unberuehrt (ein Update kann das Schema migriert haben). Stufe 2
+# Archiv + Neustart. Sonst laut. rueck_gestuft <programm|-> <archiv> <0|voll>
+rueck_gestuft() {
+    local pr="$1" ar="$2" voll="$3"
+    if [ "$pr" != "-" ] && [ -n "$pr" ] && [ -n "$ZIEL" ]; then
+        if restore_file "$pr" "$ZIEL" "$DIENST"; then
+            if [ "$voll" = 0 ] && [ -n "$DIENST" ]; then log_ok "Stufe 1 genuegt: ${DIENST} laeuft wieder, Archiv unberuehrt"; return 0; fi
+        else
+            log_err "Stufe 1: Programm nicht zurueck oder Dienst nicht gesund"
+        fi
+    fi
+    [ -n "$ar" ] || { log_err "Kein Archiv fuer Stufe 2"; return 1; }
+    log_warn "Stufe 2: Archiv zurueckspielen (${ar##*/})"
+    restore_tree "$ar" || return 1
+    [ -n "$DIENST" ] || return 0
+    sudo systemctl restart "$DIENST" 2>/dev/null || true
+    if service_healthy "$DIENST" 10; then log_ok "Rollback vollstaendig, ${DIENST} laeuft"; return 0; fi
+    log_err "Rollback eingespielt, ${DIENST} laeuft NICHT -- Handarbeit noetig"
+    log_err "    sudo systemctl status ${DIENST}; sudo journalctl -u ${DIENST} -n 50"
+    return 1
+}
+if [ "$AKTION" = staende ] && [ "$QUELLE_ART" = eigener-updater ]; then
+    liste="$(paare)"
+    if [ -z "$liste" ]; then echo "${NAME}: keine Staende in ${BACKUP_DIR}"; exit 0; fi
+    while read -r st a pr; do
+        printf '%s  %s  %s\n' "$st" "$a" "$([ "$pr" = - ] && echo '(kein Programm)' || echo "$pr")"
+    done <<<"$liste"
+    exit 0
+fi
+if [ "$AKTION" = rollback ] && [ "$QUELLE_ART" = eigener-updater ]; then
+    if [ -n "$STAND" ]; then zeile="$(paare | while read -r st a pr; do [ "$st" = "$STAND" ] && { echo "$st $a $pr"; break; }; done)"
+    else zeile="$(paare | head -n1)"; fi
+    if [ -z "$zeile" ]; then
+        log_err "Rollback: kein Stand ${STAND:-vorhanden} fuer ${NAME} in ${BACKUP_DIR} (uuo --staende ${NAME})"; exit 1
+    fi
+    read -r st ar pr <<<"$zeile"
+    log_warn "Rollback angefordert: ${NAME} auf Stand ${st} ($([ "$pr" = - ] && echo 'nur Archiv' || echo 'Archiv und Programm'))"
+    BACKUP_STAMP="${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}"; export BACKUP_STAMP
+    backup_tree "${ARCHIV}-vor-rollback" "${SICHERUNG_PFADE[@]}" >/dev/null \
+        || { log_err "Aktueller Stand nicht sicherbar -- Rollback abgebrochen, nichts geaendert"; exit 1; }
+    if [ "$pr" != - ]; then
+        backup_file "$ZIEL" "${PROG}-vor-rollback" >/dev/null \
+            || { log_err "Aktuelles Programm nicht sicherbar -- Rollback abgebrochen, nichts geaendert"; exit 1; }
+    fi
+    [ "$DRY_RUN" = "1" ] && { log "TROCKEN wuerde zurueckspielen: ${ar}${pr:+ und ${pr}}"; exit 0; }
+    rueck_gestuft "$pr" "$ar" voll || exit 1
+    log_ok "${NAME} steht auf Stand ${st} (der Stand davor liegt unter ${ARCHIV}-vor-rollback.${BACKUP_STAMP})"
+    exit 0
+fi
 if [ "$AKTION" = staende ]; then
     liste="$(staende)"
     if [ -z "$liste" ]; then echo "${NAME}: keine Staende in ${BACKUP_DIR}"; exit 0; fi
@@ -266,6 +339,18 @@ case "$QUELLE_ART" in
         ;;
     eigener-updater)
         NEU="(entscheidet der Updater)"
+        if declare -F update_noetig >/dev/null; then
+            if [ "${FORCE_UPDATE:-0}" = "1" ]; then
+                log_warn "FORCE_UPDATE=1 -- update_noetig uebergangen"
+            else
+                update_noetig; gate=$?
+                case "$gate" in
+                    0) ;;
+                    1) log_ok "Kein Update verfuegbar (update_noetig) -- nichts zu tun"; exit 0 ;;
+                    *) log_err "Versionsstand nicht feststellbar (update_noetig rc ${gate}) -- es wird NICHT blind aktualisiert"; exit 1 ;;
+                esac
+            fi
+        fi
         ;;
 esac
 log "Installiert: ${CUR:-unbekannt}   Verfuegbar: ${NEU}"
@@ -284,7 +369,10 @@ BACKUP_STAMP="${BACKUP_STAMP:-$(date '+%Y%m%d-%H%M%S')}"; export BACKUP_STAMP
 vor_sicherung || { log_err "vor_sicherung gescheitert -- Bestand unveraendert"; exit 1; }
 BAK=""; BAK_TREE=""
 if [ "$QUELLE_ART" = eigener-updater ]; then
-    BAK_TREE="$(backup_tree "$NAME" "${SICHERUNG_PFADE[@]}")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
+    BAK_TREE="$(backup_tree "$ARCHIV" "${SICHERUNG_PFADE[@]}")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
+    if [ -n "$PROG" ]; then
+        BAK="$(backup_file "$ZIEL" "$PROG")" || { log_err "Programm nicht gesichert -- Update abgebrochen, Bestand unveraendert"; exit 1; }
+    fi
 elif [ -n "$ZIEL" ]; then
     BAK="$(backup_file "$ZIEL" "$NAME")" || { log_err "Kein verwendbares Backup -- Update abgebrochen, Bestand unveraendert"; exit 1; }
 fi
@@ -386,11 +474,10 @@ fi
 
 rueckweg() {  # rueckweg <grund>
     log_err "$1 -- Rollback"
-    if [ -n "$BAK" ] && restore_file "$BAK" "$ZIEL" "$DIENST"; then
+    if [ -z "$BAK_TREE" ] && [ -n "$BAK" ] && restore_file "$BAK" "$ZIEL" "$DIENST"; then
         log_warn "Alter Stand wiederhergestellt. Update auf ${NEU} NICHT erfolgt"
-    elif [ -n "$BAK_TREE" ] && restore_tree "$BAK_TREE"; then
-        dienst_stop; dienst_start
-        log_warn "Alter Stand aus ${BAK_TREE} wiederhergestellt. Update NICHT erfolgt"
+    elif [ -n "$BAK_TREE" ] && rueck_gestuft "${BAK:--}" "$BAK_TREE" 0; then
+        log_warn "Alter Stand wiederhergestellt (${BAK:+${BAK##*/} / }${BAK_TREE##*/}). Update NICHT erfolgt"
     else
         log_err "Rollback misslungen oder nicht moeglich -- ${NAME} braucht Handarbeit. Backup: ${BAK:-${BAK_TREE:-keins}}"
     fi
@@ -400,7 +487,9 @@ rueckweg() {  # rueckweg <grund>
 
 # --- 5. tauschen -----------------------------------------------------------
 vor_tausch || { log_err "vor_tausch gescheitert -- Bestand unveraendert"; exit 1; }
-dienst_stop
+# DIENST_STOPPEN=0: der Dienst laeuft waehrend des Updaters weiter (Pi-hole:
+# sonst kein DNS); die Pruefung nach dem Tausch bleibt.
+[ "$DIENST_STOPPEN" = 1 ] && dienst_stop
 case "$QUELLE_ART" in
     github-release)
         if [ "$FORMAT" = deb ]; then
@@ -428,7 +517,7 @@ case "$QUELLE_ART" in
     eigener-updater)
         run "Updater" sudo sh -c "$UPDATE_BEFEHL" || rueckweg "Updater meldet Fehler" ;;
 esac
-dienst_start
+[ "$DIENST_STOPPEN" = 1 ] && dienst_start
 
 # --- 6. pruefen nach dem Tausch --------------------------------------------
 [ "$DRY_RUN" = "1" ] && { log_ok "TROCKENLAUF -- Ablauf durchgespielt, nichts getauscht"; exit 0; }

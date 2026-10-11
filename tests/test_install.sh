@@ -188,5 +188,42 @@ rm -f "$S13/pruefsummen"; sed -i 's/^# uuo-fassung: .*/# uuo-fassung: 0.0.0/' "$
 i13
 pruef "I13 ohne gemerkte Summe: vorher gesichert" "$(grep -lx '# fremd' "$S13"/ersetzt/*/20-update_system.sh >/dev/null 2>&1 && ! grep -qx '# fremd' "$M13/20-update_system.sh"; echo $?)"
 
+# --- I14: Rollback-Befehl des Bestands wird Weiterleiter (U12) ---------------
+G="$W/g"; bestand "$G"; MG="$G/home/dietpi/scripts/modules"; mkdir -p "$G/usr/local/bin"
+printf '#!/bin/bash\n# Rollback des Bestands\nMOD="/home/dietpi/scripts/modules/update_pihole.sh"\ncase "${1:-}" in --list) exec bash "$MOD" --list-backups ;; *) exec bash "$MOD" --rollback "$@" ;; esac\n' >"$MG/pihole-rollback.tpl"
+cp "$MG/pihole-rollback.tpl" "$G/usr/local/bin/pihole-rollback"; chmod 755 "$G/usr/local/bin/pihole-rollback"
+# Koeder: --rollback auf ein Modul, das nicht in der Liste steht; und eine Datei ohne --rollback
+printf '#!/bin/sh\nexec bash /home/dietpi/scripts/modules/update_alt.sh --rollback "$@"\n' >"$G/usr/local/bin/alt-zurueck"
+printf '#!/bin/sh\nexec bash /home/dietpi/scripts/modules/update_pihole.sh --help\n' >"$G/usr/local/bin/pihole-hilfe"
+koeder_vor="$(cat "$G/usr/local/bin/alt-zurueck" "$G/usr/local/bin/pihole-hilfe" | sha256sum)"
+orig_sha="$(sha256sum <"$G/usr/local/bin/pihole-rollback")"
+inst "$G" --dry-run
+pruef "I14 Trockenlauf nennt den Befehl, aendert ihn nicht" "$(grep -q 'WUERDE /usr/local/bin/pihole-rollback sichern' "$G.out" && [ "$(sha256sum <"$G/usr/local/bin/pihole-rollback")" = "$orig_sha" ]; echo $?)"
+inst "$G"; rc=$?; bg="$(ls -d "$G"/var/lib/uuo/vor-uuo-* 2>/dev/null | head -n1)"
+pruef "I14 Uebernahme rc 0, Befehl ist Weiterleiter auf uuo --rollback pihole" "$([ $rc = 0 ] && head -n3 "$G/usr/local/bin/pihole-rollback" | grep -q '# uuo-weiterleiter' \
+      && grep -q 'uuo --rollback pihole "\$@"' "$G/usr/local/bin/pihole-rollback" && grep -q 'uuo --staende pihole' "$G/usr/local/bin/pihole-rollback" && [ -x "$G/usr/local/bin/pihole-rollback" ]; echo $?)"
+pruef "I14 Original gesichert in vor-uuo-*/befehle/" "$([ -n "$bg" ] && [ "$(sha256sum <"$bg/befehle/pihole-rollback")" = "$orig_sha" ]; echo $?)"
+pruef "I14 Vorlage des Bestandsmoduls gleich umgestellt" "$(cmp -s "$MG/pihole-rollback.tpl" "$G/usr/local/bin/pihole-rollback"; echo $?)"
+pruef "I14 Koeder unberuehrt (anderes Modul, kein --rollback)" "$([ "$(cat "$G/usr/local/bin/alt-zurueck" "$G/usr/local/bin/pihole-hilfe" | sha256sum)" = "$koeder_vor" ]; echo $?)"
+# Der Weiterleiter ruft wirklich uuo: UUO_HOME auf die Scheinwurzel umbiegen
+sed "s#/home/dietpi/scripts/uuo#$G/home/dietpi/scripts/uuo#" "$G/usr/local/bin/pihole-rollback" >"$W/wl"
+printf '#!/bin/bash\necho "args=[$*]" >"%s/uuo-spur"\n' "$W" >"$G/home/dietpi/scripts/uuo.echt"
+mv "$G/home/dietpi/scripts/uuo" "$G/home/dietpi/scripts/uuo.sich"; cp "$G/home/dietpi/scripts/uuo.echt" "$G/home/dietpi/scripts/uuo"
+sh "$W/wl" 20260922-030635; a1="$(cat "$W/uuo-spur")"; sh "$W/wl" --list; a2="$(cat "$W/uuo-spur")"
+mv -f "$G/home/dietpi/scripts/uuo.sich" "$G/home/dietpi/scripts/uuo"; rm -f "$G/home/dietpi/scripts/uuo.echt"
+pruef "I14 Aufruf: <stand> -> --rollback pihole <stand>, --list -> --staende pihole" "$([ "$a1" = "args=[--rollback pihole 20260922-030635]" ] && [ "$a2" = "args=[--staende pihole]" ]; echo $?)" 
+vor="$(baum "$G")"; inst "$G"
+pruef "I14 zweiter Lauf aendert nichts" "$([ "$(baum "$G")" = "$vor" ]; echo $?)"
+inst "$G" --uninstall
+pruef "I14 Uninstall entfernt den Weiterleiter" "$([ ! -e "$G/usr/local/bin/pihole-rollback" ]; echo $?)"
+inst "$G" --uninstall --bestand-zurueck
+pruef "I14 --bestand-zurueck holt das Original" "$([ "$(sha256sum <"$G/usr/local/bin/pihole-rollback" 2>/dev/null)" = "$orig_sha" ]; echo $?)"
+# Rueckweg bei gescheiterter Uebernahme holt den Befehl ebenso zurueck
+H14="$W/h14"; bestand "$H14"; mkdir -p "$H14/usr/local/bin"; cp "$G/home/dietpi/scripts/modules/pihole-rollback.tpl" "$H14/home/dietpi/scripts/modules/" 2>/dev/null
+cp "$bg/befehle/pihole-rollback" "$H14/usr/local/bin/pihole-rollback"; cp "$bg/befehle/pihole-rollback" "$H14/home/dietpi/scripts/modules/pihole-rollback.tpl"
+printf '#!/bin/bash\n# uuo-modul:   system\n# uuo-fassung: 1.0.0\n# uuo-projekt: lokal\necho\n' >"$H14/home/dietpi/scripts/modules/31-doppelt.sh"; chmod +x "$H14/home/dietpi/scripts/modules/31-doppelt.sh"
+inst "$H14"; rc=$?
+pruef "I14 Rueckweg holt den Befehl zurueck" "$([ $rc = 1 ] && [ "$(sha256sum <"$H14/usr/local/bin/pihole-rollback")" = "$orig_sha" ]; echo $?)" 
+
 echo "--- $ok ok, $rot rot"
 [ "$rot" = 0 ]

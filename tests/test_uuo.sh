@@ -276,6 +276,12 @@ lauf --erzwingen caddy
 [ "$RC" = 2 ] && [ -z "$(spur)" ]; pruef "T28 unbekanntes Modul: rc 2" $? "rc=$RC"
 lauf --rollback
 [ "$RC" = 2 ]; pruef "T28 --rollback ohne Modul: rc 2" $? "rc=$RC"
+# T28b Bestandsmodul ohne --staende (pihole): uuo fragt mit --list-backups nach
+{ echo '#!/bin/bash'; echo '# uuo-modul:   alt'; echo '# uuo-fassung: 0.0.0'; echo '# uuo-projekt: lokal'
+  echo "echo \"alt args=[\$*]\" >> \"$SPUR\""
+  echo 'case "${1:-}" in --list-backups) echo "Backup-Staende"; exit 0 ;; esac'; echo 'exit 2'; } >"$M/30-update_alt.sh"; chmod 755 "$M/30-update_alt.sh"
+: >"$SPUR"; lauf --staende alt
+[ "$RC" = 0 ] && [ "$(spur)" = "alt args=[--staende] alt args=[--list-backups]" ]; pruef "T28b Bestandsmodul: --staende faellt auf --list-backups zurueck" $? "rc=$RC spur='$(spur)'"
 
 # T29 --aufraeumen / --herunterfahren rufen das Werkzeug unter der Sperre
 aufbau t29

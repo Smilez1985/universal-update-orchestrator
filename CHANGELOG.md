@@ -16,6 +16,12 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Beispielkonfiguration für caddy zur Modulvorlage (`templates/beispiele/caddy.conf.example`)
 - Beispielkonfiguration für headscale zur Modulvorlage (`templates/beispiele/headscale.conf.example`), Prüfung gegen eine Kopie der Datenbank
 - Beispielkonfiguration für vaultwarden zur Modulvorlage (`templates/beispiele/vaultwarden.conf.example`)
+- Beispielkonfiguration für Pi-hole zur Modulvorlage (`templates/beispiele/pihole.conf.example`)
+- Modulvorlage: Einhängestelle `update_noetig` entscheidet bei eigenem Updater, ob es etwas zu tun gibt; „nicht feststellbar“ bricht ab
+- Modulvorlage: eigener Updater sichert Konfiguration und Programm als Paar mit einem Stempel und rollt gestuft zurück (erst das Programm, dann die Konfiguration)
+- Modulvorlage: `DIENST_STOPPEN=0` lässt den Dienst während des Updaters laufen
+- Der Installer stellt Rollback-Befehle des Bestands (z. B. `pihole-rollback`) bei der Übernahme auf `uuo --rollback` um; der gewohnte Aufruf bleibt
+- `uuo --staende` fragt Bestandsmodule ohne diesen Befehl mit `--list-backups`
 - Modulvorlage: Programm aus einem Container-Image über ein apt-Paket legen (`BINAER_QUELLE="container"`), ohne Docker
 - `db_sichern_mariadb` in der Bibliothek: Datenbank vor dem Tausch sichern, mit demselben Stempel wie das Programm
 - Einhängestelle `nach_rueckweg` in der Modulvorlage: nennt nach einem Rollback, was er nicht zurückholt
@@ -53,6 +59,8 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Sicherungsvorlage `templates/sicherung.sh.template` mit Konfiguration: Datenstand, wahlweise Vollstand, Reparatur
 
 ### Geändert
+- Modulvorlage, eigener Updater: Sicherungen heißen `<name>-konfig.<stempel>.tgz` und `<programm>.<stempel>`; Stände unter den alten Namen bleiben wählbar
+- Modulvorlage, eigener Updater: meldet der Updater einen Fehler, rollt das Modul sofort zurück; die übrigen Module laufen weiter
 - Scheitert apt in einem Modul aus der Vorlage, rollt nur dieses Modul zurück und bricht ab; die übrigen Module laufen weiter
 - Die Modulvorlage sichert vor dem Laden statt nach der Prüfung
 - Die Prüfkopie bekommt Eigentümer und Rechte des Originals; kann der Dienstbenutzer sie nicht ausführen, sagt die Meldung das

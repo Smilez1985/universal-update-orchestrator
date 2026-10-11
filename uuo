@@ -171,6 +171,8 @@ if [ -n "$MODUL_BEFEHL" ]; then
         bash "${M_DATEI[$treffer]}" --rollback ${MODUL_STAND:+"$MODUL_STAND"}; rc=$?
     else
         bash "${M_DATEI[$treffer]}" --staende; rc=$?
+        # Bestandsmodul ohne Vorlage (pihole): dort heisst der Befehl --list-backups
+        if [ "$rc" = 2 ]; then bash "${M_DATEI[$treffer]}" --list-backups; rc=$?; fi
     fi
     [ "$rc" = 2 ] && echo "uuo: ${M_DATEI[$treffer]##*/} kennt ${MODUL_BEFEHL} nicht (Bestandsmodul ohne Vorlage)" >&2
     exit "$rc"

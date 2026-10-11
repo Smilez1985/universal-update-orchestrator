@@ -265,6 +265,11 @@ if [ "$UNINSTALL" = 1 ]; then
             if [ -f "$b/cron.dietpi-updateroutine" ]; then
                 cp -p -- "$b/cron.dietpi-updateroutine" "$(R /etc/cron.d/dietpi-updateroutine)" || fehl "Cron nicht zurueck"
             fi
+            for bb in "$b"/befehle/*; do
+                [ -f "$bb" ] || continue
+                cp -p -- "$bb" "$(R /usr/local/bin)/${bb##*/}.uuo-neu" && mv -f -- "$(R /usr/local/bin)/${bb##*/}.uuo-neu" "$(R /usr/local/bin)/${bb##*/}" \
+                    && p "    zurueck: /usr/local/bin/${bb##*/}" || fehl "Befehl ${bb##*/} nicht zurueck"
+            done
             n1="$(find "$b/modules" -type f | wc -l)"; n2="$(find "$H/modules" -type f | wc -l)"
             [ "$n1" = "$n2" ] || fehl "modules/: $n2 Dateien statt $n1"
             p "    zurueck: $n2 Dateien in modules/, update_orchestrator.sh, Cron"
@@ -280,6 +285,11 @@ if [ "$UNINSTALL" = 1 ]; then
         for f in "$H"/modules/[0-9][0-9]-*.sh; do [ -f "$f" ] && [ "$(kopf_wert "$f" projekt)" != uuo ] && rest=$((rest+1)); done
         if [ "$rest" -gt 0 ]; then p "    lib_common.sh bleibt: $rest Modul(e) anderer Projekte binden sie ein"
         else loesche "$H/modules/lib_common.sh"; fi
+    fi
+    if [ "$ZURUECK" = 0 ] && [ -r "$MANIFEST" ]; then
+        while read -r art pf; do
+            [ "$art" = befehl ] && [ -f "$(R "$pf")" ] && head -n 3 -- "$(R "$pf")" | grep -q '# uuo-weiterleiter' && loesche "$(R "$pf")"
+        done <"$MANIFEST"
     fi
     p "--- Programm, Cron, Anmeldung, logrotate"
     for z in "$H/uuo" "$H/VERSION" "$(R /usr/local/bin/uuo)" "$(R /etc/cron.d/uuo)" \
@@ -313,12 +323,38 @@ zahl_fuer() {  # DESIGN U2
 }
 ist_mitgeliefert() { case " $UUO_MITGELIEFERT " in *" $1 "*) return 0 ;; esac; return 1; }
 
+# Rollback-Befehle des Bestands (U12): erkannt am Inhalt, nicht am Namen --
+# kleine Datei in /usr/local/bin, die --rollback an modules/update_<m>.sh
+# eines Moduls aus der Liste weitergibt. Ausgabe: <pfad>\t<modul> je Zeile.
+befehle_finden() {
+    local f m
+    for f in "$(R /usr/local/bin)"/*; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        [ "$(stat -c %s -- "$f" 2>/dev/null || echo 99999)" -le 4096 ] || continue
+        head -n 3 -- "$f" | grep -q '# uuo-weiterleiter' && continue
+        grep -q -- '--rollback' "$f" 2>/dev/null || continue
+        for m in "${LISTE[@]}"; do
+            if grep -qE "modules/update_${m}\.sh([^A-Za-z0-9_]|\$)" "$f"; then printf '%s\t%s\n' "$f" "$m"; break; fi
+        done
+    done
+}
+weiterleiter_befehl() {  # weiterleiter_befehl <befehl> <modul> -> Text
+    printf '%s\n' "#!/bin/sh
+# uuo-weiterleiter (install.sh) -- $1 ruft uuo (DESIGN U12).
+# Original: $UUO_STATE/vor-uuo-*/befehle/$1
+case \"\${1:-}\" in
+    --list|--list-backups|--staende) exec /bin/bash $UUO_HOME/uuo --staende $2 ;;
+    --help|-h) echo \"$1 [stand]  = uuo --rollback $2 [stand]\"; echo \"$1 --list  = uuo --staende $2\"; exit 0 ;;
+    *) exec /bin/bash $UUO_HOME/uuo --rollback $2 \"\$@\" ;;
+esac"
+}
+
 ALTORCH="$H/update_orchestrator.sh"
 MIGRATION=0
 if [ -f "$ALTORCH" ] && ! head -n 3 "$ALTORCH" | grep -q '# uuo-weiterleiter'; then MIGRATION=1; fi
 
 declare -a LISTE=() PLAN_ALT=() PLAN_NEU=()
-SICH=""; KONF_NEU=0
+SICH=""; KONF_NEU=0; BEFEHLE=""; BES_ALT="${UUO_BENUTZER}:$(id -gn "$UUO_BENUTZER" 2>/dev/null || echo "$UUO_BENUTZER")"
 zurueck() {  # Rueckweg aus vor-uuo-<stempel> (U12 Schritt 5)
     fehl "Uebernahme gescheitert: $1 -- Rueckweg aus ${SICH#"$WURZEL"}"
     [ -n "$SICH" ] && [ -d "$SICH/modules" ] || { fehl "keine Sicherung -- Stand bitte von Hand pruefen"; exit 1; }
@@ -327,6 +363,7 @@ zurueck() {  # Rueckweg aus vor-uuo-<stempel> (U12 Schritt 5)
         || { fehl "modules/ NICHT zurueck -- liegt in ${SICH#"$WURZEL"}/modules"; exit 1; }
     cp -p -- "$SICH/update_orchestrator.sh" "$ALTORCH.uuo-neu" && mv -f -- "$ALTORCH.uuo-neu" "$ALTORCH" || fehl "Orchestrator nicht zurueck"
     [ -f "$SICH/cron.dietpi-updateroutine" ] && cp -p -- "$SICH/cron.dietpi-updateroutine" "$(R /etc/cron.d/dietpi-updateroutine)"
+    for bb in "$SICH"/befehle/*; do [ -f "$bb" ] && cp -p -- "$bb" "$(R /usr/local/bin)/${bb##*/}"; done
     rm -f -- "$H/uuo" "$H/VERSION" "$(R /usr/local/bin/uuo)" "$(R /etc/cron.d/uuo)" \
              "$(R /etc/bashrc.d/uuo-meldung.sh)" "$(R /etc/profile.d/uuo-meldung.sh)" "$(R /etc/logrotate.d/uuo)" \
              "$(R /etc/bashrc.d/uuo-kurzbefehle.sh)" "$(R /etc/profile.d/uuo-kurzbefehle.sh)"
@@ -364,6 +401,10 @@ if [ "$MIGRATION" = 1 ]; then
     neu_mitg="${neu_mitg# }"
     if [ -z "$UUO_MITGELIEFERT_GESETZT" ]; then UUO_MITGELIEFERT="$neu_mitg"; fi
     p "    mitgelieferte Module ersetzen den Bestand: ${UUO_MITGELIEFERT:-keine}"
+    BEFEHLE="$(befehle_finden)"
+    [ -n "$BEFEHLE" ] && while IFS=$'\t' read -r bf bm; do
+        p "    Rollback-Befehl des Bestands: ${bf#"$WURZEL"} (Modul $bm) -> Weiterleiter auf uuo --rollback $bm"
+    done <<<"$BEFEHLE"
 
     # Schritt 1: Sicherung einzeln, wie der Cron-Lauf
     sm="$H/modules/update_fullbackup.sh"
@@ -382,6 +423,9 @@ if [ "$MIGRATION" = 1 ]; then
         p "    WUERDE sichern nach $UUO_STATE/vor-uuo-$STEMPEL/: update_orchestrator.sh, modules/, Cron"
         for i in "${!PLAN_ALT[@]}"; do p "    WUERDE umbenennen  ${PLAN_ALT[$i]} -> ${PLAN_NEU[$i]}"; done
         p "    WUERDE update_orchestrator.sh durch einen Weiterleiter auf uuo ersetzen, dietpi-updateroutine durch /etc/cron.d/uuo"
+        [ -n "$BEFEHLE" ] && while IFS=$'\t' read -r bf bm; do
+            p "    WUERDE ${bf#"$WURZEL"} sichern und durch einen Weiterleiter auf uuo --rollback $bm ersetzen"
+        done <<<"$BEFEHLE"
         reihe="$(printf '%s\n' "${PLAN_NEU[@]}" | LC_ALL=C sort | sed -E 's/^[0-9]{2}-update_//; s/\.sh$//' | tr '\n' ' ')"
         [ "${reihe% }" = "${LISTE[*]}" ] || warn "Reihenfolge nach Umbenennung: ${reihe% } (Bestand: ${LISTE[*]})"
     else
@@ -394,6 +438,14 @@ if [ "$MIGRATION" = 1 ]; then
         if [ -f "$ac" ]; then cp -p "$ac" "$SICH/cron.dietpi-updateroutine" || { fehl "Cron nicht gesichert -- nichts geaendert"; rm -rf -- "$SICH"; exit 1; }; fi
         n1="$(find "$H/modules" -type f | wc -l)"; n2="$(find "$SICH/modules" -type f | wc -l)"
         [ "$n1" = "$n2" ] && [ "$n1" -gt 0 ] || { fehl "Sicherung unvollstaendig ($n2 von $n1) -- nichts geaendert"; rm -rf -- "$SICH"; exit 1; }
+        if [ -n "$BEFEHLE" ]; then
+            mkdir -p "$SICH/befehle" || { fehl "Befehle nicht sicherbar -- nichts geaendert"; rm -rf -- "$SICH"; exit 1; }
+            while IFS=$'\t' read -r bf bm; do
+                cp -p -- "$bf" "$SICH/befehle/${bf##*/}" && cmp -s -- "$bf" "$SICH/befehle/${bf##*/}" \
+                    || { fehl "Befehl ${bf##*/} nicht gesichert -- nichts geaendert"; rm -rf -- "$SICH"; exit 1; }
+            done <<<"$BEFEHLE"
+            p "    gesichert: $(ls "$SICH/befehle" | wc -l) Rollback-Befehl(e) nach befehle/"
+        fi
         p "    gesichert: $n2 Dateien in modules/, Orchestrator$([ -f "$ac" ] && echo ', Cron')"
 
         # Schritt 3: umbenennen, Kopf ergaenzen
@@ -417,6 +469,21 @@ if [ "$MIGRATION" = 1 ]; then
             mv -f -- "$n.uuo-neu" "$n" && rm -f -- "$a" || zurueck "Umbenennen $m"
             p "    ${PLAN_ALT[$i]} -> ${PLAN_NEU[$i]}"
         done
+
+        # Rollback-Befehle des Bestands werden Weiterleiter (U12). Die Vorlage
+        # in modules/, aus der das Bestandsmodul den Befehl neu schreibt, auch --
+        # sonst stellte der naechste Lauf des Moduls den alten wieder her.
+        if [ -n "$BEFEHLE" ]; then
+            p "--- Rollback-Befehle auf uuo umstellen"
+            while IFS=$'\t' read -r bf bm; do
+                text="$(weiterleiter_befehl "${bf##*/}" "$bm")"
+                for t in "$H"/modules/*; do
+                    [ -f "$t" ] && [ "${t%.sh}" = "$t" ] && cmp -s -- "$t" "$SICH/befehle/${bf##*/}" || continue
+                    lege_text "$t" "$(stat -c %a -- "$t")" "$BES_ALT" vorlage-befehl "$text" || zurueck "Vorlage ${t##*/} nicht umgestellt"
+                done
+                lege_text "$bf" 0755 - befehl "$text" || zurueck "Befehl ${bf##*/} nicht umgestellt"
+            done <<<"$BEFEHLE"
+        fi
     fi
 fi
 

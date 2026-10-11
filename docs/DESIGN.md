@@ -611,8 +611,42 @@ Repo kopiert. Platzhalter wie `<dns-provider>` füllt der Nutzer.
   (`VERSION_MUSTER`, Vorgabe `version="…"`). Prüfung: `bash -n`, danach
   `PRUEF_ARGS` falls gesetzt.
 - `eigener-updater`: `UPDATE_BEFEHL`, `SICHERUNG_PFADE` (Verzeichnisse,
-  die vor dem Update als Archiv gesichert werden). Gate entfällt, das
-  macht der Updater; verglichen wird die Fassung vorher/nachher.
+  die vor dem Update als Archiv gesichert werden). Verglichen wird die
+  Fassung vorher/nachher. Fall pihole (`pihole -up`):
+  - **Gate über die Einhängestelle `update_noetig`**: rc 0 = es gibt
+    etwas zu tun, rc 1 = aktuell (Modul endet mit rc 0), rc 2 = nicht
+    feststellbar (rc 1, es wird **nicht** blind aktualisiert).
+    `FORCE_UPDATE=1` übergeht sie. Ist sie nicht definiert, läuft der
+    Updater wie bisher bei jedem Lauf. „Ich konnte nicht nachsehen“ ist
+    nicht „nichts zu tun“ — deshalb drei Werte, nicht zwei.
+  - Ist `ZIEL` gesetzt, wird es zusätzlich gesichert, mit **demselben
+    Stempel** wie das Archiv. Beide bilden ein Paar.
+  - Namen der Sicherungen (Entscheidung 11.10.):
+    `<name>-konfig.<stempel>.tgz` für das Archiv,
+    `<programm>.<stempel>` für das Programm (pihole:
+    `pihole-konfig.<stempel>.tgz`, `pihole-ftl.<stempel>`).
+    `<programm>` ist `PROGRAMM_NAME`, sonst der Dateiname von `ZIEL` in
+    Kleinbuchstaben; heißt das Programm wie das Modul, wird es
+    `<name>-programm`.
+    Sicherungen unter den Namen des Bestands (`SICHERUNG_NAME_ALT`,
+    `PROGRAMM_NAME_ALT`) bleiben auswählbar: Ein Versionssprung nimmt
+    keinen Rückweg weg. Die übrigen Lieferformen behalten
+    `<name>.<stempel>`; dort gibt es kein Paar.
+  - **Gestufter Rollback**: Stufe 1 holt nur das Programm zurück. Läuft
+    `DIENST` danach gesund, ist es fertig — das Archiv bleibt
+    unberührt, denn ein Update kann das Schema der Datenbank migriert
+    haben, und alte Konfiguration unter neuem Programm ist ein Zustand,
+    den es nie gab. Sonst Stufe 2: Archiv zurück, Dienst neu starten,
+    gesund prüfen. Sonst laut, mit den Befehlen für die Handarbeit.
+    Ohne `ZIEL` oder ohne `DIENST` gleich Stufe 2.
+  - Meldet der Updater einen Fehler, läuft der Rollback **sofort**, nur
+    für dieses Modul; die Kette läuft weiter (Entscheidung 11.10., wie
+    vaultwarden). Der Bestand prüfte erst den Dienst und rollte nur bei
+    totem Dienst zurück.
+  - `DIENST_STOPPEN=0`: Der Dienst läuft während des Updaters weiter
+    (Pi-hole: sonst ist das DNS des Hauses für die Dauer weg). Die
+    Prüfung danach bleibt. Ob `pihole -up` FTL selbst neu startet, ist
+    ungeprüft; die Prüfung nach dem Tausch fängt einen toten Dienst.
 - Befehle jedes Moduls aus der Vorlage (über `uuo --staende <modul>`
   bzw. `uuo --rollback <modul> [stand]` erreichbar, wie früher
   `pihole-rollback`): `--staende` listet die Sicherungen, neuester
@@ -620,6 +654,11 @@ Repo kopiert. Platzhalter wie `<dns-provider>` füllt der Nutzer.
   neuesten) und sichert vorher den aktuellen als
   `<name>-vor-rollback.<stempel>`. Unbekannter Stand: rc 1, nichts
   geändert. Ein Rollback während eines Laufs endet mit rc 75 (Sperre).
+  Bei einem Paar (eigener-updater mit `ZIEL`) zeigt `--staende` je
+  Stand Archiv und Programm; `--rollback` spielt beide zurück (beide
+  Stufen, wie früher `pihole-rollback`) und sichert vorher beide als
+  `…-vor-rollback.<stempel>`. Kennt ein Bestandsmodul `--staende` nicht
+  (rc 2), fragt uuo es mit `--list-backups` (Name im Bestand pihole).
 - Neubezug erzwingen: `FORCE_UPDATE=1` bzw. `uuo --erzwingen <modul>`.
   Der alte Schaltername des Bestands `FORCE_<NAME>=1` (z. B.
   `FORCE_CADDY`) wirkt ebenso — ein Versionssprung bricht keinen
@@ -783,9 +822,22 @@ Einzelheiten:
   in uuo; `DRY_RUN=1` und `MODULES=` wirken dort wie bisher.
 - Der alte Cron-Eintrag (`/etc/cron.d/dietpi-updateroutine`) wird
   gesichert und entfernt, `/etc/cron.d/uuo` tritt an seine Stelle.
+- **Rollback-Befehle des Bestands** (pihole: `/usr/local/bin/pihole-rollback`)
+  werden Weiterleiter auf uuo (Kopf `# uuo-weiterleiter`): `<befehl>
+  [stand]` → `uuo --rollback <modul> [stand]`, `<befehl> --list` →
+  `uuo --staende <modul>`. Erkannt wird ein Befehl am Inhalt, nicht am
+  Namen: kleine Datei in `/usr/local/bin`, enthält `--rollback` und
+  `modules/update_<modul>.sh` eines Moduls aus der Liste. Das Original
+  liegt in `vor-uuo-<stempel>/befehle/`. Ein gewohnter Aufruf bleibt
+  gültig, der Name bleibt der des Geräts.
+  Die Vorlage, aus der das Bestandsmodul den Befehl bei jedem Lauf neu
+  schreibt (pihole: `modules/pihole-rollback.tpl`, erkannt als Datei in
+  `modules/` mit demselben Inhalt wie der Befehl), bekommt denselben
+  Weiterleiter. Sonst stellte das Bestandsmodul den alten Befehl beim
+  nächsten Lauf wieder her.
 - Rückweg (Schritt 5 oder `--uninstall --bestand-zurueck`): Inhalt
-  von `vor-uuo-<stempel>/` zurück, uuo-Dateien und `/etc/cron.d/uuo`
-  weg.
+  von `vor-uuo-<stempel>/` zurück (auch `befehle/`), uuo-Dateien und
+  `/etc/cron.d/uuo` weg.
 
 Abweichung von woa-l A10d Punkt 3 („übergangsweise beide
 Namensformen“): Die alten Namen bekommen einfach die Zahl vorangestellt
@@ -799,7 +851,9 @@ wird nicht erkannt.
 
 - entfernt: uuo-Programm, Cron/Timer, profile.d (Meldung und
   Kurzbefehle), logrotate-Regel,
-  Module mit `uuo-projekt: uuo`
+  Module mit `uuo-projekt: uuo`, Weiterleiter in `/usr/local/bin`
+  (ohne uuo zeigten sie ins Leere). Die Vorlage des Bestandsmoduls
+  behält den Weiterleiter; zurück zum Original mit `--bestand-zurueck`
 - entfernt außerdem: Pakete, die der Installer selbst nachinstalliert
   hat (laut Manifest; Entscheidung 02.10., gilt wie in woa-l)
 - lässt stehen: Module anderer Projekte (meldet sie), Protokolle,

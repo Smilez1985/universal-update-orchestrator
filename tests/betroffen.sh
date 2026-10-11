@@ -73,6 +73,10 @@ if hat '^(templates/modul\.sh\.template|templates/beispiele/vaultwarden\.conf\.e
     stufe Beispiel-vaultwarden bash tests/test_beispiel_vaultwarden.sh
     hat '^tests/(test_beispiel_vaultwarden|gegenprobe_beispiel_vaultwarden)\.sh$' && stufe Gegenprobe-Beispiel-vaultwarden bash tests/gegenprobe_beispiel_vaultwarden.sh
 fi
+if hat '^(templates/modul\.sh\.template|templates/beispiele/pihole\.conf\.example|modules/lib_common\.sh|tests/test_beispiel_pihole\.sh|tests/gegenprobe_beispiel_pihole\.sh)$'; then
+    stufe Beispiel-pihole bash tests/test_beispiel_pihole.sh
+    hat '^tests/(test_beispiel_pihole|gegenprobe_beispiel_pihole)\.sh$' && stufe Gegenprobe-Beispiel-pihole bash tests/gegenprobe_beispiel_pihole.sh
+fi
 if hat '^(templates/uuo-aufraeumen\.sh|templates/uuo-herunterfahren\.sh|templates/kurzbefehle\.sh|tests/test_aufraeumen\.sh|tests/gegenprobe_aufraeumen\.sh)$'; then
     stufe Aufraeumen bash tests/test_aufraeumen.sh
     hat '^tests/(test_aufraeumen|gegenprobe_aufraeumen)\.sh$' && stufe Gegenprobe-Aufraeumen bash tests/gegenprobe_aufraeumen.sh

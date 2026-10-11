@@ -25,7 +25,7 @@ Nur Vorhaben, nach Priorität.
 - Einmal echt auf dem Gerät: pishrink-Ablage auf dem NAS, PC-Teil holt sie
 
 ## 8. Vorlagen (U16)
-- pihole als ausgefüllte Konfiguration nachbauen und gegen das Original im Trockenlauf vergleichen (caddy, headscale, vaultwarden liegen vor)
+- pihole-Beispiel einmal echt auf dem Gerät: Trockenlauf und `--staende` gegen die vorhandenen Sicherungen
 - vaultwarden-Beispiel einmal echt auf dem Gerät: Trockenlauf und Bezug aus dem Image (nur das Holen, ohne Tausch)
 - `fullbackup` auf die Sicherungsvorlage umstellen
 

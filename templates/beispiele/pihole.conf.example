@@ -1,0 +1,66 @@
+# pihole.conf -- ausgefuellte Konfiguration fuer templates/modul.sh.template
+# (DESIGN U16, ROADMAP 8). Nachbau von update_pihole.sh aus dem Bestand.
+#
+# Einsatz:
+#   cp templates/modul.sh.template  $UUO_HOME/modules/30-update_pihole.sh
+#   (Kopf: uuo-modul: pihole, uuo-projekt: <projekt>)
+#   cp templates/beispiele/pihole.conf.example  /etc/uuo/module/pihole.conf
+#
+# Lieferform: Pi-hole bringt seinen Updater mit (`pihole -up`), apt fasst
+# Pi-hole nicht an. Gesichert wird ein Paar mit einem Stempel: Konfiguration
+# und Core-Skripte als Archiv, das FTL-Binary daneben. Der Rollback holt
+# zuerst nur das Binary zurueck; erst wenn FTL dann nicht laeuft, auch das
+# Archiv -- ein Update kann das Schema der gravity.db migriert haben.
+
+QUELLE_ART="eigener-updater"
+UPDATE_BEFEHL="pihole -up"
+SICHERUNG_PFADE=(
+    --exclude=etc/pihole/pihole-FTL.db
+    --exclude=etc/pihole/pihole-FTL.db-wal
+    --exclude=etc/pihole/pihole-FTL.db-shm
+    --exclude=etc/pihole/gravity_old.db
+    --exclude=etc/pihole/listsCache
+    /etc/pihole /etc/.pihole /usr/local/bin/pihole /var/www/html/admin
+)
+
+ZIEL="/usr/bin/pihole-FTL"
+PROGRAMM_NAME="pihole-ftl"
+DIENST="pihole-FTL"
+VERSION_ARGS=(--version)
+# DNS des Netzes bleibt waehrend `pihole -up` erreichbar
+DIENST_STOPPEN=0
+PAKET_HALTEN="pihole-meta"
+TREE_BACKUP_KEEP=2
+BACKUP_KEEP=2
+
+# Sicherungen des Bestands bleiben waehlbar (uuo --staende pihole)
+SICHERUNG_NAME_ALT="pihole-config"
+PROGRAMM_NAME_ALT="pihole-FTL"
+
+# Gate: `pihole -v` nennt je Komponente die installierte und die neueste
+# Fassung ("Core version is v6.4.3 (Latest: v6.4.3)").
+# 0 = Rueckstand, 1 = alles aktuell, 2 = nicht feststellbar.
+# MIT sudo: FTL legt /etc/pihole/versions als pihole:pihole 0640 an, als
+# Dienstbenutzer des Cron-Laufs scheitert `pihole -v` sonst.
+update_noetig() {
+    local out zeile cur lat n=0
+    out="$(sudo pihole -v 2>/dev/null)" || { log_warn "'pihole -v' nicht ausfuehrbar"; return 2; }
+    [ -n "$out" ] || { log_warn "'pihole -v' lieferte nichts"; return 2; }
+    while IFS= read -r zeile; do
+        cur="$(printf '%s' "$zeile" | sed -n 's/.*version is \(v[^ ]*\).*/\1/p')"
+        lat="$(printf '%s' "$zeile" | sed -n 's/.*Latest: \(v[^)]*\)).*/\1/p')"
+        [ -n "$cur" ] && [ -n "$lat" ] || continue
+        n=$((n + 1))
+        [ "$cur" != "$lat" ] && { log "        Rueckstand erkannt: ${zeile}"; return 0; }
+    done <<<"$out"
+    [ "$n" -gt 0 ] || { log_warn "'pihole -v' unerwartetes Format"; return 2; }
+    return 1
+}
+
+# Stand nach dem Lauf ins Protokoll (Core, Web, FTL)
+nach_tausch() {
+    local zeile
+    log "Stand nach dem Lauf:"
+    while IFS= read -r zeile; do [ -n "$zeile" ] && log "        ${zeile}"; done <<<"$(sudo pihole -v 2>/dev/null)"
+    return 0
+}

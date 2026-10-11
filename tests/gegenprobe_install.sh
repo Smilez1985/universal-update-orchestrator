@@ -60,6 +60,15 @@ mut g20 "I13 Handarbeit bei gleicher Fassung" 'if [ "$lokal" = 1 ] && [ "$vf" = 
 mut g21 "I13 Repo geaendert ohne neue Fassung" 'if [ "$vs" = "$qs" ] && [ "$v" = "$H/modules/${q##*/}" ]; then'  'if [ "$vf" = "$qf" ]; then'
 mut g22 "I13 neue Fassung ersetzt, Handarbeit vorher gesichert" 'if [ "$lokal" = 1 ] || [ -z "$gs" ]; then'  'if [ -z "$gs" ]; then'
 mut g23 "I13 ohne gemerkte Summe"      'if [ "$lokal" = 1 ] || [ -z "$gs" ]; then'  'if [ "$lokal" = 1 ]; then'
+mut g24 "I14 Uebernahme rc 0, Befehl ist Weiterleiter"  'lege_text "$bf" 0755 - befehl "$text" ||'  'true ||'
+mut g25 "I14 Original gesichert"       'cp -p -- "$bf" "$SICH/befehle/${bf##*/}" && cmp'  'true && cmp'
+mut g26 "I14 Vorlage des Bestandsmoduls" '[ -f "$t" ] && [ "${t%.sh}" = "$t" ] && cmp -s -- "$t" "$SICH/befehle/${bf##*/}" || continue'  'continue'
+mut g27 "I14 Koeder unberuehrt"         'grep -q -- '"'"'--rollback'"'"' "$f" 2>/dev/null || continue'  ':'
+mut g28 "I14 Aufruf"                    '*) exec /bin/bash $UUO_HOME/uuo --rollback $2 \"\$@\" ;;'  '*) exec /bin/bash $UUO_HOME/uuo --rollback \"\$@\" ;;'
+mut g29 "I14 Uninstall entfernt den Weiterleiter" '[ "$art" = befehl ] && [ -f "$(R "$pf")" ]'  'false && [ -f "$(R "$pf")" ]'
+mut g30 "I14 --bestand-zurueck holt das Original" 'for bb in "$b"/befehle/*; do'  'for bb in; do'
+mut g31 "I14 Rueckweg holt den Befehl"  'for bb in "$SICH"/befehle/*; do [ -f "$bb" ]'  'for bb in; do [ -f "$bb" ]'
+mut g32 "I14 Trockenlauf nennt den Befehl" 'p "    WUERDE ${bf#"$WURZEL"} sichern'  'p "    ${bf#"$WURZEL"} sichern'
 
 echo "--- $belegt belegt, $unbelegt unbelegt"
 [ "$unbelegt" = 0 ]
