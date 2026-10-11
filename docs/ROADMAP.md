@@ -30,7 +30,5 @@ Nur Vorhaben, nach Priorität.
 - vaultwarden-Beispiel einmal echt auf dem Gerät: Trockenlauf und Bezug aus dem Image (nur das Holen, ohne Tausch)
 - `fullbackup` auf die Sicherungsvorlage umstellen
 
-## 9. woa-l
-- Kurzbefehle (U19, `cls`) im woa-l-Installer übernehmen, nur wo es sie nicht gibt
-- woa-l-Installer ruft `install.sh` auf, baut `90-update_briefkasten.sh` aus der Vorlage und legt es mit seinem Melder ab
-- Briefkasten-Prüfer: DB-Pfad und Versionsleser reparieren
+## 9. Erstes Release
+- Nach den echten Läufen auf dem Gerät (5, 3, 8): erstes `vX.Y.Z`-Tag, damit Projekt-Installer uuo über das Tag beziehen können
