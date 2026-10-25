@@ -67,6 +67,28 @@ run() {
     "$@"
 }
 
+# --- nach_stempel: Pfade (stdin) nach dem Stempel im Namen, neuester zuerst --
+# Nicht nach dem Dateidatum: cp -a erhaelt das Datum des gesicherten Programms
+# (headscale-Pakete tragen 1980), eine heute angelegte Sicherung stuende sonst
+# hinten -- und das Aufraeumen loeschte genau sie. Stempel JJJJMMTT-HHMMSS;
+# Pfade ohne Stempel kommen ans Ende.
+nach_stempel() {
+    local f s
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        s="$(printf '%s' "${f##*/}" | sed -n 's/.*\([0-9]\{8\}-[0-9]\{6\}\).*/\1/p')"
+        printf '%s\t%s\n' "${s:-00000000-000000}" "$f"
+    done | LC_ALL=C sort -s -r -t "$(printf '\t')" -k1,1 | cut -f2-
+}
+
+# --- behalte <anzahl> <glob...>: nur die neuesten <anzahl> Stände behalten --
+behalte() {
+    local keep="$1" f; shift
+    sudo sh -c "ls -1d -- $* 2>/dev/null" 2>/dev/null | nach_stempel | tail -n +$((keep + 1)) \
+        | while IFS= read -r f; do sudo rm -f -- "$f" 2>/dev/null; done
+    return 0
+}
+
 # --- ensure_backup_dir -----------------------------------------------------
 ensure_backup_dir() {
     [ -d "$BACKUP_DIR" ] && return 0
@@ -109,8 +131,18 @@ backup_file() {
         return 1
     fi
     log_ok "Backup angelegt: $dest"
-    sudo bash -c "ls -1t '${BACKUP_DIR}/${name}.'* 2>/dev/null | tail -n +$((BACKUP_KEEP + 1)) | xargs -r rm -f" 2>/dev/null || true
+    behalte "$BACKUP_KEEP" "'${BACKUP_DIR}/${name}.'*"
     echo "$dest"
+}
+
+# --- rollback_vermerken <gelungen|misslungen> -------------------------------
+# Fuer die Bilanz (U6: Rollback ja/nein je Modul). uuo nennt je Modul eine
+# Markendatei in UUO_ROLLBACK_MARKE; ohne sie (Modul von Hand) nichts.
+# Die letzte Zeile gilt: ein gestufter Rollback kann erst scheitern und
+# dann ueber das Archiv gelingen.
+rollback_vermerken() {
+    [ -n "${UUO_ROLLBACK_MARKE:-}" ] || return 0
+    printf '%s\n' "$1" >>"$UUO_ROLLBACK_MARKE" 2>/dev/null || true
 }
 
 # --- restore_file <backup> <ziel> [dienst] ---------------------------------
@@ -118,6 +150,7 @@ restore_file() {
     local bak="$1" dest="$2" svc="${3:-}"
     if [ -z "$bak" ] || ! sudo test -s "$bak"; then
         log_err "ROLLBACK NICHT MOEGLICH -- kein brauchbares Backup ($bak)"
+        rollback_vermerken misslungen
         return 1
     fi
     log_warn "Rollback: $bak -> $dest"
@@ -143,23 +176,27 @@ restore_file() {
     if ! sudo cp -a "$bak" "$tmp" 2>/dev/null; then
         log_err "Rollback-Kopie fehlgeschlagen ($tmp)"
         [ -n "$svc" ] && sudo systemctl start "$svc" 2>/dev/null
+        rollback_vermerken misslungen
         return 1
     fi
     if ! sudo mv -f "$tmp" "$dest" 2>/dev/null; then
         log_err "Rollback-Tausch fehlgeschlagen ($tmp -> $dest)"
         sudo rm -f "$tmp" 2>/dev/null || true
         [ -n "$svc" ] && sudo systemctl start "$svc" 2>/dev/null
+        rollback_vermerken misslungen
         return 1
     fi
     sudo chmod +x "$dest" 2>/dev/null || true
-    [ -n "$svc" ] || { log_ok "Rollback eingespielt"; return 0; }
+    [ -n "$svc" ] || { log_ok "Rollback eingespielt"; rollback_vermerken gelungen; return 0; }
 
     sudo systemctl restart "$svc" 2>/dev/null || true
     if service_healthy "$svc"; then
         log_ok "Rollback erfolgreich, $svc laeuft wieder"
+        rollback_vermerken gelungen
         return 0
     fi
     log_err "Rollback eingespielt, aber $svc laeuft NICHT -- Handarbeit noetig"
+    rollback_vermerken misslungen
     return 1
 }
 
@@ -281,7 +318,7 @@ backup_tree() {
     fi
 
     log_ok "Backup angelegt: $dest ($(sudo du -h "$dest" 2>/dev/null | cut -f1))"
-    sudo bash -c "ls -1t '${BACKUP_DIR}/${name}.'*.tgz 2>/dev/null | tail -n +$((keep + 1)) | xargs -r rm -f" 2>/dev/null || true
+    behalte "$keep" "'${BACKUP_DIR}/${name}.'*.tgz"
     echo "$dest"
 }
 
@@ -298,15 +335,18 @@ restore_tree() {
     local bak="$1"
     if [ -z "$bak" ] || ! sudo test -s "$bak"; then
         log_err "ROLLBACK NICHT MOEGLICH -- kein brauchbares Archiv ($bak)"
+        rollback_vermerken misslungen
         return 1
     fi
     if ! sudo tar tzf "$bak" >/dev/null 2>&1; then
         log_err "ROLLBACK NICHT MOEGLICH -- Archiv unlesbar ($bak)"
+        rollback_vermerken misslungen
         return 1
     fi
     log_warn "Rollback aus Archiv: $bak -> /"
-    sudo tar xzf "$bak" -C / || { log_err "Entpacken fehlgeschlagen"; return 1; }
+    sudo tar xzf "$bak" -C / || { log_err "Entpacken fehlgeschlagen"; rollback_vermerken misslungen; return 1; }
     log_ok "Archiv zurueckgespielt -- Dienste pruefen und ggf. neu starten"
+    rollback_vermerken gelungen
 }
 
 # --- db_sichern_mariadb <name> <env-datei> [behalten]  ->  Pfad auf stdout --
@@ -368,6 +408,6 @@ db_sichern_mariadb() {
         return 1
     fi
     log_ok "Datenbank gesichert: ${dest}"
-    sudo sh -c "ls -1t '${BACKUP_DIR}/${name}-db.'*.sql.gz 2>/dev/null | tail -n +$((keep + 1)) | xargs -r rm -f" 2>/dev/null
+    behalte "$keep" "'${BACKUP_DIR}/${name}-db.'*.sql.gz"
     printf '%s\n' "$dest"
 }

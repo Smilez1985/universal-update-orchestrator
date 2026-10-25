@@ -170,9 +170,13 @@ if [ -n "$MODUL_BEFEHL" ]; then
         flock -n 9 || { echo "uuo: laeuft bereits (Sperre ${UUO_LOCK}) -- kein Rollback waehrend eines Laufs" >&2; exit 75; }
         bash "${M_DATEI[$treffer]}" --rollback ${MODUL_STAND:+"$MODUL_STAND"}; rc=$?
     else
-        bash "${M_DATEI[$treffer]}" --staende; rc=$?
+        # stderr wird zurueckgehalten: Kennt ein Bestandsmodul --staende nicht
+        # (rc 2), gehoert sein "Unbekannte Option" nicht vor den Rueckfall.
+        # Sonst wird es unveraendert weitergegeben. stdout laeuft direkt durch.
+        { fehler="$(bash "${M_DATEI[$treffer]}" --staende 2>&1 1>&3 3>&-)"; rc=$?; } 3>&1
         # Bestandsmodul ohne Vorlage (pihole): dort heisst der Befehl --list-backups
-        if [ "$rc" = 2 ]; then bash "${M_DATEI[$treffer]}" --list-backups; rc=$?; fi
+        if [ "$rc" = 2 ]; then bash "${M_DATEI[$treffer]}" --list-backups; rc=$?
+        elif [ -n "$fehler" ]; then printf '%s\n' "$fehler" >&2; fi
     fi
     [ "$rc" = 2 ] && echo "uuo: ${M_DATEI[$treffer]##*/} kennt ${MODUL_BEFEHL} nicht (Bestandsmodul ohne Vorlage)" >&2
     exit "$rc"
@@ -417,17 +421,29 @@ sicherung_laufen() {  # sicherung_laufen <index> -> rc
 # --- Lauf ------------------------------------------------------------------
 start_gesamt=$SECONDS
 teilsicherung=0
+# Rollback ja/nein je Modul (U6): die Bibliothek vermerkt in diese Datei.
+RB_MARKE="$(tmpdatei)" || RB_MARKE=""
+[ -n "$RB_MARKE" ] || log_warn "Kein temporaerer Platz in ${UUO_TMP} -- Bilanz ohne Rollback-Angabe"
+trap '[ -n "$RB_MARKE" ] && rm -f -- "$RB_MARKE"' EXIT
+rollback_angabe() {  # Text fuer die Bilanz, leer ohne Rollback
+    local z
+    [ -n "$RB_MARKE" ] && [ -s "$RB_MARKE" ] || return 0
+    z="$(tail -n 1 "$RB_MARKE")"
+    case "$z" in gelungen) printf ', Rollback gelungen' ;; *) printf ', Rollback MISSLUNGEN' ;; esac
+}
 declare -a fehler_jetzt=()
 for i in "${WAHL[@]}"; do
     name="${M_NAME[$i]}"
     log "--- Modul ${name} (${M_DATEI[$i]##*/}) ---"
     t0=$SECONDS
+    [ -n "$RB_MARKE" ] && : >"$RB_MARKE"
     if [ "${M_ROLLE[$i]}" = "sicherung" ]; then
         sicherung_laufen "$i"; rc=$?
     else
-        bash "${M_DATEI[$i]}"; rc=$?
+        UUO_ROLLBACK_MARKE="$RB_MARKE" bash "${M_DATEI[$i]}"; rc=$?
     fi
     dauer=$((SECONDS - t0))
+    rb="$(rollback_angabe)"
     if [ "${M_ROLLE[$i]}" = "sicherung" ] && [ "$rc" -eq 10 ]; then
         log_err "Sicherung ${name}: nach ${UUO_SICHERUNG_VERSUCHE} Versuchen kein Rollback-Anker (${dauer} s)"
         results+=("${name}: KEIN ANKER rc=10 (${dauer} s)")
@@ -449,11 +465,11 @@ for i in "${WAHL[@]}"; do
         continue
     fi
     if [ "$rc" -eq 0 ]; then
-        log_ok "Modul ${name} abgeschlossen (${dauer} s)"
-        results+=("${name}: OK (${dauer} s)")
+        log_ok "Modul ${name} abgeschlossen (${dauer} s${rb})"
+        results+=("${name}: OK (${dauer} s${rb})")
     else
-        log_err "Modul ${name} meldet Fehler (rc=${rc}, ${dauer} s) -- Kette laeuft weiter"
-        results+=("${name}: FEHLER rc=${rc} (${dauer} s)")
+        log_err "Modul ${name} meldet Fehler (rc=${rc}, ${dauer} s${rb}) -- Kette laeuft weiter"
+        results+=("${name}: FEHLER rc=${rc} (${dauer} s${rb})")
         fehler_jetzt+=("${name} ${rc}")
         failed=$((failed + 1))
     fi

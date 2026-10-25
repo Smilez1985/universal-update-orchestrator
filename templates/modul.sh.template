@@ -1,6 +1,6 @@
 #!/bin/bash
 # uuo-modul:   <name>
-# uuo-fassung: 0.0.4
+# uuo-fassung: 0.0.6
 # uuo-projekt: <projekt>
 #
 # Aus templates/modul.sh.template (uuo, DESIGN U16). So entsteht ein Modul:
@@ -119,15 +119,16 @@ ALT_FORCE="FORCE_${LOG_TAG//-/_}"
 
 # --- Befehle: Staende zeigen, Stand zurueckholen ----------------------------
 staende() {  # Pfade der Sicherungen dieses Moduls, neuester zuerst
-    # ls -t statt find -printf: laeuft auch mit BusyBox. Der Stand vor einem
-    # Rollback liegt als <name>-vor-rollback.* daneben und ist ebenso waehlbar.
-    sudo sh -c "ls -1t -- '${BACKUP_DIR}/${NAME}.'* '${BACKUP_DIR}/${NAME}-vor-rollback.'* 2>/dev/null" 2>/dev/null
+    # Reihenfolge nach dem Stempel im Namen (nach_stempel), nicht nach dem
+    # Dateidatum. Der Stand vor einem Rollback liegt als <name>-vor-rollback.*
+    # daneben und ist ebenso waehlbar.
+    sudo sh -c "ls -1d -- '${BACKUP_DIR}/${NAME}.'* '${BACKUP_DIR}/${NAME}-vor-rollback.'* 2>/dev/null" 2>/dev/null | nach_stempel
 }
 stand_name() { local b="${1##*/}"; b="${b#"$NAME"}"; b="${b#.}"; b="${b#-}"; printf '%s' "${b%.tgz}"; }
 paare() {  # eigener-updater: je Zeile <stand> <archiv> <programm|->, neuester zuerst
     local muster="'${BACKUP_DIR}/${ARCHIV}.'*.tgz '${BACKUP_DIR}/${ARCHIV}-vor-rollback.'*.tgz" a b st pr
     [ -n "$SICHERUNG_NAME_ALT" ] && muster+=" '${BACKUP_DIR}/${SICHERUNG_NAME_ALT}.'*.tgz"
-    sudo sh -c "ls -1t -- ${muster} 2>/dev/null" 2>/dev/null | while IFS= read -r a; do
+    sudo sh -c "ls -1d -- ${muster} 2>/dev/null" 2>/dev/null | nach_stempel | while IFS= read -r a; do
         b="${a##*/}"; b="${b%.tgz}"
         if [ -n "$SICHERUNG_NAME_ALT" ] && [ "${b#"$SICHERUNG_NAME_ALT".}" != "$b" ]; then
             st="${b#"$SICHERUNG_NAME_ALT".}"; pr="${PROGRAMM_NAME_ALT:+${BACKUP_DIR}/${PROGRAMM_NAME_ALT}.${st}}"
@@ -155,8 +156,9 @@ rueck_gestuft() {
     restore_tree "$ar" || return 1
     [ -n "$DIENST" ] || return 0
     sudo systemctl restart "$DIENST" 2>/dev/null || true
-    if service_healthy "$DIENST" 10; then log_ok "Rollback vollstaendig, ${DIENST} laeuft"; return 0; fi
+    if service_healthy "$DIENST" 10; then log_ok "Rollback vollstaendig, ${DIENST} laeuft"; rollback_vermerken gelungen; return 0; fi
     log_err "Rollback eingespielt, ${DIENST} laeuft NICHT -- Handarbeit noetig"
+    rollback_vermerken misslungen
     log_err "    sudo systemctl status ${DIENST}; sudo journalctl -u ${DIENST} -n 50"
     return 1
 }
@@ -480,6 +482,7 @@ rueckweg() {  # rueckweg <grund>
         log_warn "Alter Stand wiederhergestellt (${BAK:+${BAK##*/} / }${BAK_TREE##*/}). Update NICHT erfolgt"
     else
         log_err "Rollback misslungen oder nicht moeglich -- ${NAME} braucht Handarbeit. Backup: ${BAK:-${BAK_TREE:-keins}}"
+        rollback_vermerken misslungen
     fi
     nach_rueckweg
     exit 1

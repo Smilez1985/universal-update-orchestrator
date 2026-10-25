@@ -3,13 +3,8 @@
 Nur Vorhaben, nach Priorität.
 
 
-## 2. Kern
-- logrotate-Regel (U6)
-- Rollback ja/nein je Modul in der Bilanz (U6)
-
 ## 3. Sicherung als Sperre
 - Lauf mit gescheiterter Sicherung einmal echt auf dem Gerät auslösen (NAS kurz weg)
-- Sicherungsziel usb und lokal einmal echt auf dem Gerät (USB-Platte, SD-Karte)
 
 ## 4. Meldung
 - Melder für woa-l (liegt bei woa-l, `melder/50-woa-l.sh`)
@@ -26,8 +21,6 @@ Nur Vorhaben, nach Priorität.
 - PC-Teil auf dem eingerichteten PC auf `pi-shrink` umstellen (Aufgabenplaner, `C:\ProgramData\PiShrink`, `/etc/pi-shrink.conf`); bis dahin läuft es unter dem alten Namen weiter
 
 ## 8. Vorlagen (U16)
-- pihole-Beispiel einmal echt auf dem Gerät: Trockenlauf und `--staende` gegen die vorhandenen Sicherungen
-- vaultwarden-Beispiel einmal echt auf dem Gerät: Trockenlauf und Bezug aus dem Image (nur das Holen, ohne Tausch)
 - `fullbackup` auf die Sicherungsvorlage umstellen
 
 ## 9. Erstes Release

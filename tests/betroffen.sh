@@ -45,6 +45,10 @@ if hat '^(templates/modul\.sh\.template|modules/lib_common\.sh|tests/test_modulv
     stufe Modulvorlage bash tests/test_modulvorlage.sh
     hat '^tests/(test_modulvorlage|gegenprobe_modulvorlage)\.sh$' && stufe Gegenprobe-Modulvorlage bash tests/gegenprobe_modulvorlage.sh
 fi
+if hat '^(templates/modul\.sh\.template|modules/lib_common\.sh|tests/test_reihenfolge\.sh|tests/gegenprobe_reihenfolge\.sh)$'; then
+    stufe Reihenfolge bash tests/test_reihenfolge.sh
+    hat '^(templates/modul\.sh\.template|modules/lib_common\.sh|tests/(test_reihenfolge|gegenprobe_reihenfolge)\.sh)$' && stufe Gegenprobe-Reihenfolge bash tests/gegenprobe_reihenfolge.sh
+fi
 if hat '^(templates/sicherung\.sh\.template|uuo|modules/lib_common\.sh|tests/test_sicherungsvorlage\.sh|tests/gegenprobe_sicherungsvorlage\.sh)$'; then
     stufe Sicherungsvorlage bash tests/test_sicherungsvorlage.sh
     hat '^tests/(test_sicherungsvorlage|gegenprobe_sicherungsvorlage)\.sh$' && stufe Gegenprobe-Sicherungsvorlage bash tests/gegenprobe_sicherungsvorlage.sh

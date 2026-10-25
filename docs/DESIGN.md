@@ -315,8 +315,18 @@ und neue Läufe in einer Datei lesbar bleiben. Zeitzone steht einmal im
 Kopf (gemessen: native Logs schreiben UTC, Dateizeiten Ortszeit — wer
 nach Zeit auswertet, muss sie kennen).
 
-Logrotation bringt uuo mit (logrotate-Regel, Vorgabe: monatlich,
-12 behalten). Heute gibt es keine.
+Logrotation bringt uuo mit (`templates/uuo.logrotate.template`, von
+`install.sh` nach `/etc/logrotate.d/uuo`: monatlich, 12 behalten,
+`copytruncate`, weil Cron und uuo mit `>>` anhängen).
+
+Rollback ja/nein: uuo gibt jedem Modul eine leere Markendatei
+(`UUO_ROLLBACK_MARKE`) mit. `restore_file`, `restore_tree` und der
+gestufte Rollback der Vorlage tragen dort `gelungen` bzw. `misslungen`
+ein; die letzte Zeile gilt (Stufe 1 kann scheitern, Stufe 2 gelingen).
+Die Bilanz hängt „Rollback gelungen“ bzw. „Rollback MISSLUNGEN“ an die
+Zeile des Moduls; ohne Eintrag steht nichts. Bestandsmodule bekommen
+die Angabe, sobald sie die Bibliothek benutzen — eigene Rückwege ohne
+die Bibliothek bleiben unsichtbar.
 
 ### Regel U7 — Meldung: über woa-l, sonst beim nächsten Anmelden
 
@@ -414,6 +424,14 @@ vom 03.10. Die Vorlage setzt sie um; wer ein Modul daraus baut, erbt sie:
    Sicherung liegen (`BACKUP_KEEP` räumt); der Bestand bleibt
    unverändert (caddy und headscale am 02.10.). Entscheidung 10.10.;
    die frühere Reihenfolge „laden → prüfen → sichern“ ist ersetzt.
+   **„Neuester“ heißt: jüngster Stempel im Namen**, nicht jüngstes
+   Dateidatum. Das gilt für `--staende`, die Vorgabe von `--rollback`
+   und das Aufräumen (`BACKUP_KEEP`, `TREE_BACKUP_KEEP`, Datenbank-Dumps;
+   `nach_stempel`/`behalte` in der Bibliothek). Grund, gemessen auf dem
+   Host-Gerät am 16.10.: `cp -a` erhält das Datum des gesicherten
+   Programms, headscale-Pakete tragen 1980. Nach Dateidatum stand eine
+   frische Sicherung hinten — das Aufräumen hätte genau sie gelöscht,
+   und ein Rollback ohne Stand hätte einen alten Stand genommen.
 2. **Prüfen als Dienstbenutzer**, auf einer Kopie in `$UUO_TMP`.
    Gemessen: `caddy validate` als `dietpi` scheiterte an den
    Leserechten und wurde als „Konfiguration abgelehnt“ gemeldet.
@@ -688,6 +706,9 @@ Repo kopiert. Platzhalter wie `<dns-provider>` füllt der Nutzer.
   Stufen, wie früher `pihole-rollback`) und sichert vorher beide als
   `…-vor-rollback.<stempel>`. Kennt ein Bestandsmodul `--staende` nicht
   (rc 2), fragt uuo es mit `--list-backups` (Name im Bestand pihole).
+  Die Fehlerausgabe des ersten Versuchs hält uuo dabei zurück: Bei rc 2
+  verwirft es sie (das „Unbekannte Option“ ist dann erwartet), sonst
+  gibt es sie unverändert weiter. Die Standardausgabe läuft direkt durch.
 - Neubezug erzwingen: `FORCE_UPDATE=1` bzw. `uuo --erzwingen <modul>`.
   Der alte Schaltername des Bestands `FORCE_<NAME>=1` (z. B.
   `FORCE_CADDY`) wirkt ebenso — ein Versionssprung bricht keinen

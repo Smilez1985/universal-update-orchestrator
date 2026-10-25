@@ -26,6 +26,8 @@ stufe install      bash tests/test_install.sh
 stufe Gegenprobe-install bash tests/gegenprobe_install.sh
 stufe Modulvorlage  bash tests/test_modulvorlage.sh
 stufe Gegenprobe-Modulvorlage bash tests/gegenprobe_modulvorlage.sh
+stufe Reihenfolge bash tests/test_reihenfolge.sh
+stufe Gegenprobe-Reihenfolge bash tests/gegenprobe_reihenfolge.sh
 stufe Sicherungsvorlage bash tests/test_sicherungsvorlage.sh
 stufe Gegenprobe-Sicherungsvorlage bash tests/gegenprobe_sicherungsvorlage.sh
 stufe pishrink-Ablage bash tests/test_pishrink_ablage.sh

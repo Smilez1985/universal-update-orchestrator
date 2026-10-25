@@ -26,6 +26,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - `db_sichern_mariadb` in der Bibliothek: Datenbank vor dem Tausch sichern, mit demselben Stempel wie das Programm
 - Einhängestelle `nach_rueckweg` in der Modulvorlage: nennt nach einem Rollback, was er nicht zurückholt
 - Einhängestelle `pruef_vorbereiten` und Platzhalter `{pruefdir}` in der Modulvorlage: die Prüfung kann mit Kopien von Daten arbeiten statt mit den echten
+- Die Bilanz nennt je Modul, ob ein Rollback lief und ob er gelang
 - `uuo --staende <modul>` und `uuo --rollback <modul> [stand]`: gesicherte Stände zeigen und zurückholen
 - `uuo --erzwingen <modul>`: Neubezug auch bei gleicher Fassung
 - Kurzbefehl `cls` (wie `clear`), nur wo es ihn noch nicht gibt
@@ -74,3 +75,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - Der Cron-Eintrag sperrt nicht mehr selbst; die Sperre liegt allein in uuo
 - Eine bestehende Sicherungskonfiguration ohne `ZIEL_ART` gilt weiter als NAS-Ziel
 - Das PC-Teil lädt pishrink nicht mehr selbst; es nimmt die abgelegte Fassung nur bei passender Prüfsumme und arbeitet sonst mit der vorhandenen weiter
+
+### Behoben
+- `uuo --staende` zeigt bei Bestandsmodulen kein „Unbekannte Option“ mehr vor den gesicherten Ständen
+- Gesicherte Stände werden nach dem Zeitstempel im Namen sortiert statt nach dem Dateidatum: `--staende` zeigt die richtige Reihenfolge, `--rollback` ohne Stand nimmt den jüngsten, und das Aufräumen löscht nicht mehr die gerade angelegte Sicherung

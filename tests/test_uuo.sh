@@ -282,6 +282,46 @@ lauf --rollback
   echo 'case "${1:-}" in --list-backups) echo "Backup-Staende"; exit 0 ;; esac'; echo 'exit 2'; } >"$M/30-update_alt.sh"; chmod 755 "$M/30-update_alt.sh"
 : >"$SPUR"; lauf --staende alt
 [ "$RC" = 0 ] && [ "$(spur)" = "alt args=[--staende] alt args=[--list-backups]" ]; pruef "T28b Bestandsmodul: --staende faellt auf --list-backups zurueck" $? "rc=$RC spur='$(spur)'"
+# T28c Ausgaben bei --staende: das "Unbekannte Option" eines Bestandsmoduls
+# steht nicht vor dem Rueckfall; stdout laeuft durch; ein Modul, das --staende
+# kennt (rc != 2), behaelt seine Fehlermeldung.
+lauf_aus() {  # wie lauf, aber stdout -> $W/aus, stderr -> $W/err
+    UUO_CONF=/nonexistent UUO_HOME="$W" UUO_MODULE_DIR="$M" MODULE_DIR="$M" \
+    UUO_LOG_FILE="$LOG" LOG_FILE="$LOG" UUO_LOCK="$W/lock" UUO_BACKUP_DIR="$W/bak" \
+    BACKUP_DIR="$W/bak" UUO_STATE="$(dirname "$M")/state" \
+    bash "$PRUEFLING" "$@" </dev/null >"$W/aus" 2>"$W/err"
+    RC=$?
+}
+{ echo '#!/bin/bash'; echo '# uuo-modul:   alt2'; echo '# uuo-fassung: 0.0.0'; echo '# uuo-projekt: lokal'
+  echo 'case "${1:-}" in --list-backups) echo "Backup-Staende"; exit 0 ;; esac'
+  echo 'echo "Unbekannte Option: $1" >&2; exit 2'; } >"$M/31-update_alt2.sh"; chmod 755 "$M/31-update_alt2.sh"
+lauf_aus --staende alt2
+[ "$RC" = 0 ] && ! grep -q 'Unbekannte Option' "$W/err"; pruef "T28c Bestandsmodul: kein 'Unbekannte Option' vor dem Rueckfall" $? "rc=$RC err='$(cat "$W/err")'"
+grep -qx 'Backup-Staende' "$W/aus"; pruef "T28c Rueckfall: Ausgabe auf stdout" $? "aus='$(cat "$W/aus")'"
+{ echo '#!/bin/bash'; echo '# uuo-modul:   neu'; echo '# uuo-fassung: 1.0.0'; echo '# uuo-projekt: test'
+  echo 'echo "stand-a"; echo "kein Sicherungsordner" >&2; exit 1'; } >"$M/32-update_neu.sh"; chmod 755 "$M/32-update_neu.sh"
+lauf_aus --staende neu
+[ "$RC" = 1 ] && grep -qx 'kein Sicherungsordner' "$W/err" && grep -qx 'stand-a' "$W/aus"; pruef "T28c Vorlagemodul: Fehlermeldung und Ausgabe bleiben" $? "rc=$RC err='$(cat "$W/err")' aus='$(cat "$W/aus")'"
+
+# T31 Bilanz: Rollback ja/nein je Modul (U6). Die Attrappen rufen die echte
+# Bibliothek: restore_file mit brauchbarer bzw. fehlender Sicherung.
+aufbau t31
+attrappe 10-update_fb.sh fb 0 sicherung
+mkdir -p "$W/t31/bak"; printf 'alt\n' >"$W/t31/bak/x.1"; printf 'neu\n' >"$W/t31/ziel"
+rbmodul() {  # rbmodul <datei> <name> <backup> <rc>
+    { echo '#!/bin/bash'; echo "# uuo-modul:   $2"; echo '# uuo-fassung: 1.0.0'; echo '# uuo-projekt: test'
+      echo 'export UPDATEROUTINE_LOG_WIRED=1; export PATH="'"$W"'/t31/bin:$PATH"'
+      echo 'source "$(dirname "$0")/lib_common.sh"'
+      echo "restore_file '$3' '$W/t31/ziel'"; echo "exit $4"; } >"$M/$1"; chmod 755 "$M/$1"
+}
+mkdir -p "$W/t31/bin"; printf '#!/bin/sh\nexec "$@"\n' >"$W/t31/bin/sudo"; chmod +x "$W/t31/bin/sudo"
+rbmodul 20-update_rbok.sh rbok "$W/t31/bak/x.1" 1
+rbmodul 30-update_rbweg.sh rbweg "$W/t31/bak/fehlt" 1
+attrappe 40-update_ohne.sh ohne 0
+lauf
+grep -q 'rbok: FEHLER rc=1 ([0-9]* s, Rollback gelungen)' "$LOG"; pruef "T31 Bilanz: Rollback gelungen" $? "$(grep 'rbok:' "$LOG" | tail -n1)"
+grep -q 'rbweg: FEHLER rc=1 ([0-9]* s, Rollback MISSLUNGEN)' "$LOG"; pruef "T31 Bilanz: Rollback misslungen" $? "$(grep 'rbweg:' "$LOG" | tail -n1)"
+grep -q 'ohne: OK ([0-9]* s)$' "$LOG"; pruef "T31 Bilanz: ohne Rollback keine Angabe (Marke je Modul geleert)" $? "$(grep 'ohne:' "$LOG" | tail -n1)"
 
 # T29 --aufraeumen / --herunterfahren rufen das Werkzeug unter der Sperre
 aufbau t29
