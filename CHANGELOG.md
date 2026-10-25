@@ -7,6 +7,8 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-10-17
+
 ### Hinzugefügt
 - Das Sicherungsmodul legt mit `--ablegen` eine Datei samt Prüfsumme neben die Sicherung
 - Das pishrink-Modul legt pishrink für das PC-Teil neben die Sicherung
@@ -79,3 +81,6 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 ### Behoben
 - `uuo --staende` zeigt bei Bestandsmodulen kein „Unbekannte Option“ mehr vor den gesicherten Ständen
 - Gesicherte Stände werden nach dem Zeitstempel im Namen sortiert statt nach dem Dateidatum: `--staende` zeigt die richtige Reihenfolge, `--rollback` ohne Stand nimmt den jüngsten, und das Aufräumen löscht nicht mehr die gerade angelegte Sicherung
+
+[Unreleased]: https://github.com/Smilez1985/universal-update-orchestrator/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Smilez1985/universal-update-orchestrator/releases/tag/v0.1.0

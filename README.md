@@ -2,12 +2,12 @@
 
 *Deutsche Fassung: [README-de.md](README-de.md)*
 
-**Status: pre-alpha, untagged** (version in `VERSION`). This repository
+**Status: 0.1.0, first release** (version in `VERSION`). This repository
 contains design, roadmap and changelog plus the orchestrator, library,
 bundled modules and tests. These were imported from a running update routine
 and parameterised, plus the installer and the module templates (status:
-[docs/ROADMAP.md](docs/ROADMAP.md)). The installer has not yet run on real
-hardware. Design documents are in German.
+[docs/ROADMAP.md](docs/ROADMAP.md)). Installer and update run have run on a
+Raspberry Pi with DietPi. Design documents are in German.
 
 ---
 

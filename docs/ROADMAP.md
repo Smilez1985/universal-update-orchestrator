@@ -10,7 +10,7 @@ Nur Vorhaben, nach Priorität.
 - Melder für woa-l (liegt bei woa-l, `melder/50-woa-l.sh`)
 
 ## 5. Installer / Uninstaller
-- Trockenlauf und Übernahme einmal echt auf dem Host-Gerät (dabei Arbeitsverzeichnis 0711 und Prüfkopie als caddy echt messen)
+- Prüfkopie als Dienstbenutzer caddy einmal echt messen (beim nächsten caddy-Release)
 - Bezug über das höchste `vX.Y.Z`-Tag mit sha256 (Aufruf ohne geklontes Repo)
 
 ## 6. Zustand
@@ -23,5 +23,3 @@ Nur Vorhaben, nach Priorität.
 ## 8. Vorlagen (U16)
 - `fullbackup` auf die Sicherungsvorlage umstellen
 
-## 9. Erstes Release
-- Nach den echten Läufen auf dem Gerät (5, 3, 8): erstes `vX.Y.Z`-Tag, damit Projekt-Installer uuo über das Tag beziehen können

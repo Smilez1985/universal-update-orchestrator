@@ -2,12 +2,12 @@
 
 *English version: [README.md](README.md)*
 
-**Status: Pre-Alpha, ohne Tag** (Fassung in `VERSION`). Das Repo enthält
+**Status: 0.1.0, erstes Release** (Fassung in `VERSION`). Das Repo enthält
 Design, Roadmap und Changelog sowie Orchestrator, Bibliothek, die
 mitgelieferten Module und Tests. Diese sind aus einer laufenden Update-Routine
 übernommen und variablisiert, dazu der Installer und die Modulvorlagen
-(Stand: [docs/ROADMAP.md](docs/ROADMAP.md)). Auf echter Hardware ist der
-Installer noch nicht gelaufen.
+(Stand: [docs/ROADMAP.md](docs/ROADMAP.md)). Installer und Update-Lauf sind
+auf einem Raspberry Pi mit DietPi echt gelaufen.
 
 ---
 
