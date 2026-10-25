@@ -36,6 +36,9 @@ printf '#!/bin/bash\ncase " $* " in *" FSTYPE "*) echo ext4 ;; *" --target / "*)
 printf '#!/bin/bash\n[ "${PORT_DA:-1}" = 1 ]\n' >"$W/bin/timeout"
 chmod 755 "$W/bin/"*
 
+# Einhaengestelle im Wegwerf-Ordner, nie das echte /mnt: Als Nicht-root
+# (GitHub-CI) ist /mnt/uuo-ziel nicht anlegbar, als root bliebe es liegen.
+export UUO_ZIEL_MNT="$W/mnt/uuo-ziel"
 N=0
 inst() {  # inst <args...> -> $RC, $D (Wurzel), Ausgabe $D.out
     N=$((N+1)); D="$W/w$N"; mkdir -p "$D/etc/cron.d" "$D/etc/profile.d"
@@ -84,6 +87,7 @@ pruef "J9 Trockenlauf: nichts geschrieben, Ziel nicht angefasst" \
 UUO_ZIEL_UUID=1234-ABCD BLKID_DA=1 inst --ziel usb
 pruef "J10 usb angeschlossen: rc 0, UUID in der Konfig" "$([ $RC = 0 ] && grep -q '^ZIEL_UUID="1234-ABCD"' "$(FB)"; echo $?)" "rc=$RC"
 pruef "J10 ... PC-Teil-Hinweis" "$(out 'PC-Teil')"
+pruef "J10 ... Einhaengestelle aus UUO_ZIEL_MNT, nicht fest /mnt" "$(grep -qx "ZIEL_MNT=\"$UUO_ZIEL_MNT\"" "$(FB)"; echo $?)"
 UUO_ZIEL_UUID=1234-ABCD BLKID_DA=0 inst --ziel usb
 pruef "J11 usb nicht angeschlossen: rc 1, nichts geschrieben" "$([ $RC = 1 ] && [ ! -e "$(FB)" ]; echo $?)" "rc=$RC"
 

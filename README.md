@@ -98,6 +98,8 @@ file):
 | `usb` (drive) | `UUO_ZIEL_UUID` (`lsblk -o NAME,UUID`) |
 | `lokal` (directory) | `UUO_ZIEL_VERZ` |
 
+Mount point for `smb` and `usb`: `/mnt/uuo-ziel`, override with `UUO_ZIEL_MNT`.
+
 ```sh
 sudo UUO_ZIEL_UUID=<uuid> bash install.sh --ziel usb
 sudo bash install.sh --ziel-neu     # choose a new target, the old config is saved

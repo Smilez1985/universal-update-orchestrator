@@ -7,13 +7,14 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-10-17
+## [0.1.0] - 2026-10-25
 
 ### Hinzugefügt
 - Das Sicherungsmodul legt mit `--ablegen` eine Datei samt Prüfsumme neben die Sicherung
 - Das pishrink-Modul legt pishrink für das PC-Teil neben die Sicherung
 - Sicherungsziel wählbar: NAS (`smb`), USB-Datenträger (`usb`, per UUID) oder Verzeichnis (`lokal`)
 - `install.sh` fragt das Sicherungsziel ab bzw. nimmt es mit `--ziel`, prüft es vor dem Schreiben und ändert es nur mit `--ziel-neu`
+- Einhängestelle des Sicherungsziels mit `UUO_ZIEL_MNT` wählbar (Vorgabe `/mnt/uuo-ziel`)
 - Warnung, wenn das Ziel auf dem Systemdatenträger liegt oder ein USB-Ziel FAT32 ist
 - Beispielkonfiguration für caddy zur Modulvorlage (`templates/beispiele/caddy.conf.example`)
 - Beispielkonfiguration für headscale zur Modulvorlage (`templates/beispiele/headscale.conf.example`), Prüfung gegen eine Kopie der Datenbank

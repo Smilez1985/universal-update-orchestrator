@@ -100,6 +100,8 @@ und lesen):
 | `usb` (Datenträger) | `UUO_ZIEL_UUID` (`lsblk -o NAME,UUID`) |
 | `lokal` (Verzeichnis) | `UUO_ZIEL_VERZ` |
 
+Einhängestelle für `smb` und `usb`: `/mnt/uuo-ziel`, änderbar mit `UUO_ZIEL_MNT`.
+
 ```sh
 sudo UUO_ZIEL_UUID=<uuid> bash install.sh --ziel usb
 sudo bash install.sh --ziel-neu     # Ziel neu wählen, die alte Konfiguration wird gesichert

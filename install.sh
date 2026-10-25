@@ -552,15 +552,15 @@ done
 # --ziel-fragen). Leere Antwort = leer.
 frage() { local a=""; printf '%s: ' "$2" >&2; IFS= read -r a || a=""; printf -v "$1" '%s' "$a"; }
 ziel_konf_text() {  # stdout: Inhalt der fullbackup.conf fuer das gewaehlte Ziel
-    local ordner="${UUO_ZIEL_ORDNER:-uuo-sicherung}"
+    local ordner="${UUO_ZIEL_ORDNER:-uuo-sicherung}" mnt="${UUO_ZIEL_MNT:-/mnt/uuo-ziel}"
     printf '%s\n' "# fullbackup.conf -- angelegt von install.sh $(head -n1 "$REPO/VERSION") am ${STEMPEL}" \
         "# Sicherungsziel (DESIGN U17). Neu waehlen: install.sh --ziel-neu" \
         "# Weitere Werte (Historie, Arbeitsverzeichnis, Quelle): siehe" \
         "# $UUO_HOME/modules/fullbackup.conf.example" "ZIEL_ART=\"$Z_ART\""
     case "$Z_ART" in
         smb)   printf '%s\n' "NAS_HOST=\"$Z_HOST\"" "NAS_SHARE=\"$Z_FREIGABE\"" "NAS_CRED=\"$Z_CRED\"" \
-                   "NAS_MNT=\"/mnt/uuo-ziel\"" "BACKUP_ROOT=\"/mnt/uuo-ziel/${ordner}\"" ;;
-        usb)   printf '%s\n' "ZIEL_UUID=\"$Z_UUID\"" "ZIEL_MNT=\"/mnt/uuo-ziel\"" "BACKUP_ROOT=\"/mnt/uuo-ziel/${ordner}\"" ;;
+                   "NAS_MNT=\"${mnt}\"" "BACKUP_ROOT=\"${mnt}/${ordner}\"" ;;
+        usb)   printf '%s\n' "ZIEL_UUID=\"$Z_UUID\"" "ZIEL_MNT=\"${mnt}\"" "BACKUP_ROOT=\"${mnt}/${ordner}\"" ;;
         lokal) printf '%s\n' "ZIEL_VERZ=\"$Z_VERZ\"" "BACKUP_ROOT=\"${Z_VERZ%/}/${ordner}\"" ;;
     esac
 }

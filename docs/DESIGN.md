@@ -241,7 +241,11 @@ erst auf dem Gerät, durch den Installer.
 - Die Konfiguration bekommt 0640 root:<Gruppe des uuo-Benutzers>, wie im
   Bestand (die Routine läuft nicht als root und muss sie lesen).
 - Ohne Terminal (Projekt-Installer, E8): dieselben Angaben als Optionen
-  bzw. Umgebung (`--ziel smb|usb|lokal`, `UUO_ZIEL_*`). Fehlt eine
+  bzw. Umgebung (`--ziel smb|usb|lokal`, `UUO_ZIEL_*`). Die
+  Einhängestelle für `smb`/`usb` ist `/mnt/uuo-ziel`, änderbar mit
+  `UUO_ZIEL_MNT` (die Tests legen sie in ihren Wegwerf-Ordner: als
+  Nicht-root ist `/mnt` nicht beschreibbar, als root bliebe sie liegen —
+  gemessen in der GitHub-CI am 25.10.). Fehlt eine
   Pflichtangabe, bricht der Installer mit Namen ab. **Es gibt keine
   Vorgabe für das Ziel**: Ein geratenes Ziel wäre eine Sicherung, die
   woanders landet als gedacht.
