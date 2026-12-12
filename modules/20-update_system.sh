@@ -34,10 +34,46 @@ else
     log_warn "dietpi-update weder im PATH noch unter /boot/dietpi gefunden -- uebersprungen"
 fi
 
-# Bewusst OHNE --ignore-hold.
-log "APT-Upgrades (gehaltene Pakete bleiben unangetastet)"
-if ! run "apt upgrade" sudo apt-get upgrade -y; then
+# Bewusst OHNE --ignore-hold, aber MIT --with-new-pkgs.
+#
+# --with-new-pkgs (Befund 12.12.2026): `apt-get upgrade` installiert
+# grundsaetzlich keine NEUEN Pakete. Ein Kernel-Update braucht genau das:
+# linux-image-<ver> haengt an linux-base-<ver>, und beide sind neu. Ohne den
+# Schalter meldet apt "Die folgenden Pakete sind zurueckgehalten worden",
+# endet mit rc=0, und das Modul schreibt "OK System-Updates abgeschlossen" --
+# ein stiller Teilerfolg. Gemessen auf einem DietPi (Debian 13): zwei Laeufe
+# (04.12. und 11.12.2026) mit "2 nicht aktualisiert" bei rc=0, der Kernel blieb
+# liegen, /run/reboot-required stand unbemerkt, und der Betreiber hat die
+# Updates von Hand nachgezogen.
+# `apt upgrade` (ohne -get) zieht seit apt 1.1 ebenfalls neue Pakete mit;
+# --with-new-pkgs ist die ausdrueckliche, bedeutungsgleiche Form und entfernt
+# nichts -- anders als full-upgrade/dist-upgrade.
+#
+# Gehaltene Pakete (apt-mark hold) bleiben unangetastet.
+log "APT-Upgrades (gehaltene Pakete bleiben unangetastet, neue Pakete erlaubt)"
+if ! run "apt upgrade" sudo apt-get upgrade -y --with-new-pkgs; then
     log_err "apt upgrade fehlgeschlagen"
+    rc_total=$((rc_total + 1))
+fi
+
+# NACHSEHEN, NICHT ANNEHMEN (Befund 12.12.2026): rc=0 heisst nicht "alles
+# aktuell". Was danach noch offen ist, wird gemessen und benannt. Die
+# Auswertung laeuft mit LC_ALL=C, damit sie nicht an der Locale haengt;
+# simuliert wird MIT --with-new-pkgs, sonst zaehlt die Pruefung Pakete mit,
+# die das echte Upgrade gerade mitgenommen hat.
+offen="$(LC_ALL=C apt-get -s upgrade -y --with-new-pkgs 2>/dev/null \
+    | sed -n 's/^Inst \([^ ]*\) .*/\1/p' | tr '\n' ' ')"
+if [ -n "${offen// /}" ]; then
+    log_warn "nach dem Upgrade noch offen: ${offen}"
+    rc_total=$((rc_total + 1))
+fi
+
+# Ein Neustart, den niemand ausspricht, ist ein unfertiger Zustand: der neue
+# Kernel ist installiert, laeuft aber nicht. Das gehoert in den Befund, nicht
+# nur in eine Zeile, die niemand liest.
+if [ -f /run/reboot-required ]; then
+    pkgs="$(tr '\n' ' ' < /run/reboot-required.pkgs 2>/dev/null)"
+    log_warn "Neustart erforderlich (${pkgs:-Grund unbekannt}): laeuft $([ -r /proc/sys/kernel/osrelease ] && cat /proc/sys/kernel/osrelease), installiert ist das neuere Paket"
     rc_total=$((rc_total + 1))
 fi
 
