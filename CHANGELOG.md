@@ -7,6 +7,10 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 
 ## [Unreleased]
 
+### Behoben
+- Systemmodul: `apt-get upgrade` laeuft mit `--with-new-pkgs`. Ohne den Schalter bleibt ein Kernel-Update liegen, weil es neue Pakete (`linux-base-<ver>`, `linux-image-<ver>`) braucht -- apt meldet dann "zurueckgehalten" und endet trotzdem mit rc=0 (gemessen 04.12. und 11.12.2026 auf einem DietPi, Debian 13)
+- Systemmodul: nach dem Upgrade wird nachgesehen, welche Pakete offen blieben, und ein anstehender Neustart (`/run/reboot-required`) gemeldet -- beides zaehlt als Befund, nicht als Erfolg
+
 ## [0.1.0] - 2026-10-25
 
 ### Hinzugefügt
