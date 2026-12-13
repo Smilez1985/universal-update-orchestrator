@@ -5,7 +5,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 [SemVer](https://semver.org/lang/de/) mit der Abweichung aus
 `docs/DESIGN.md`: Ein Versionssprung bricht nie eine laufende Installation.
 
-## [Unreleased]
+## [0.1.1] - 2026-12-13
 
 ### Behoben
 - Systemmodul: `apt-get upgrade` laeuft mit `--with-new-pkgs`. Ohne den Schalter bleibt ein Kernel-Update liegen, weil es neue Pakete (`linux-base-<ver>`, `linux-image-<ver>`) braucht -- apt meldet dann "zurueckgehalten" und endet trotzdem mit rc=0 (gemessen 04.12. und 11.12.2026 auf einem DietPi, Debian 13)
@@ -89,5 +89,6 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 - `uuo --staende` zeigt bei Bestandsmodulen kein „Unbekannte Option“ mehr vor den gesicherten Ständen
 - Gesicherte Stände werden nach dem Zeitstempel im Namen sortiert statt nach dem Dateidatum: `--staende` zeigt die richtige Reihenfolge, `--rollback` ohne Stand nimmt den jüngsten, und das Aufräumen löscht nicht mehr die gerade angelegte Sicherung
 
-[Unreleased]: https://github.com/Smilez1985/universal-update-orchestrator/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Smilez1985/universal-update-orchestrator/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Smilez1985/universal-update-orchestrator/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Smilez1985/universal-update-orchestrator/releases/tag/v0.1.0
