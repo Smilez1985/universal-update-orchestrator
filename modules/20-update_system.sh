@@ -57,16 +57,37 @@ if ! run "apt upgrade" sudo apt-get upgrade -y --with-new-pkgs; then
 fi
 
 # NACHSEHEN, NICHT ANNEHMEN (Befund 12.12.2026): rc=0 heisst nicht "alles
-# aktuell". Was danach noch offen ist, wird gemessen und benannt. Die
-# Auswertung laeuft mit LC_ALL=C, damit sie nicht an der Locale haengt;
-# simuliert wird MIT --with-new-pkgs, sonst zaehlt die Pruefung Pakete mit,
-# die das echte Upgrade gerade mitgenommen hat.
+# aktuell". Was danach offen blieb, wird gemessen und benannt. Die Auswertung
+# laeuft mit LC_ALL=C, damit sie nicht an der Locale haengt; simuliert wird MIT
+# --with-new-pkgs, sonst zaehlt die Pruefung Pakete mit, die das echte Upgrade
+# gerade mitgenommen hat.
+#
+# ZWEI LAEUFE, NICHT EINER (Einwand s20fe, 13.12.2026): Phasen-Updates halten
+# auf Debian ein Paket tagelang zurueck, ohne dass etwas defekt ist. Wer schon
+# das erste Sehen als Fehler zaehlt, erzeugt taegliche Post -- und weil
+# Meldungen nur bei rc != 0 rausgehen, waere das eine Meldung pro Lauf.
+# Deshalb: beim ersten Mal eine Warnzeile, rc erst, wenn dasselbe Paket beim
+# NAECHSTEN Lauf immer noch offen ist.
+UUO_OFFEN_DATEI="${UUO_OFFEN_DATEI:-${UUO_STATE:-/var/lib/uuo}/offen.txt}"
 offen="$(LC_ALL=C apt-get -s upgrade -y --with-new-pkgs 2>/dev/null \
-    | sed -n 's/^Inst \([^ ]*\) .*/\1/p' | tr '\n' ' ')"
+    | sed -n 's/^Inst \([^ ]*\) .*/\1/p' | sort | tr '\n' ' ')"
+vorher="$(sudo -n cat "$UUO_OFFEN_DATEI" 2>/dev/null | tr '\n' ' ')"
+bleibt=""
+for _p in $offen; do
+    case " $vorher " in *" $_p "*) bleibt="$bleibt $_p" ;; esac
+done
 if [ -n "${offen// /}" ]; then
-    log_warn "nach dem Upgrade noch offen: ${offen}"
-    rc_total=$((rc_total + 1))
+    # Gehaltene von offenen trennen: dann sieht der Leser sofort, ob es gewollt ist.
+    gehalten="$(apt-mark showhold 2>/dev/null | tr '\n' ' ')"
+    log_warn "offen nach dem Upgrade: ${offen} (gehalten und gewollt: ${gehalten:-keine})"
+    if [ -n "${bleibt// /}" ]; then
+        log_err "seit dem letzten Lauf unveraendert offen:${bleibt}"
+        rc_total=$((rc_total + 1))
+    fi
 fi
+# Stand fortschreiben -- auch wenn er leer ist, sonst gilt ein altes Ergebnis ewig.
+printf '%s\n' $offen | sudo -n tee "$UUO_OFFEN_DATEI" >/dev/null 2>&1 \
+    || log_warn "Stand der offenen Pakete nicht schreibbar: $UUO_OFFEN_DATEI"
 
 # Ein Neustart, den niemand ausspricht, ist ein unfertiger Zustand: der neue
 # Kernel ist installiert, laeuft aber nicht. Das gehoert in den Befund, nicht
