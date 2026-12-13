@@ -1,6 +1,6 @@
 #!/bin/bash
 # uuo-modul:   system
-# uuo-fassung: 0.0.1
+# uuo-fassung: 0.0.2
 # uuo-projekt: uuo
 # update_system.sh -- apt update + dietpi-update + apt upgrade + autoremove.
 #
