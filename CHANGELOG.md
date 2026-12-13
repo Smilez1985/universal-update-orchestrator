@@ -9,7 +9,8 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach
 
 ### Behoben
 - Systemmodul: `apt-get upgrade` laeuft mit `--with-new-pkgs`. Ohne den Schalter bleibt ein Kernel-Update liegen, weil es neue Pakete (`linux-base-<ver>`, `linux-image-<ver>`) braucht -- apt meldet dann "zurueckgehalten" und endet trotzdem mit rc=0 (gemessen 04.12. und 11.12.2026 auf einem DietPi, Debian 13)
-- Systemmodul: nach dem Upgrade wird nachgesehen, welche Pakete offen blieben, und ein anstehender Neustart (`/run/reboot-required`) gemeldet -- beides zaehlt als Befund, nicht als Erfolg
+- Systemmodul: nach dem Upgrade wird nachgesehen, welche Pakete offen blieben, und ein anstehender Neustart (`/run/reboot-required`) gemeldet. Ein zum ersten Mal offenes Paket ist eine Warnung (Phasen-Updates halten Pakete tagelang zurueck, ohne dass etwas defekt ist); als Fehler zaehlt es erst, wenn es im naechsten Lauf immer noch offen ist
+- Systemmodul: gehaltene Pakete (`apt-mark showhold`) werden im Befund von offenen getrennt genannt
 
 ## [0.1.0] - 2026-10-25
 
