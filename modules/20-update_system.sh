@@ -69,25 +69,36 @@ fi
 # Deshalb: beim ersten Mal eine Warnzeile, rc erst, wenn dasselbe Paket beim
 # NAECHSTEN Lauf immer noch offen ist.
 UUO_OFFEN_DATEI="${UUO_OFFEN_DATEI:-${UUO_STATE:-/var/lib/uuo}/offen.txt}"
-offen="$(LC_ALL=C apt-get -s upgrade -y --with-new-pkgs 2>/dev/null \
-    | sed -n 's/^Inst \([^ ]*\) .*/\1/p' | sort | tr '\n' ' ')"
-vorher="$(sudo -n cat "$UUO_OFFEN_DATEI" 2>/dev/null | tr '\n' ' ')"
-bleibt=""
-for _p in $offen; do
-    case " $vorher " in *" $_p "*) bleibt="$bleibt $_p" ;; esac
-done
-if [ -n "${offen// /}" ]; then
-    # Gehaltene von offenen trennen: dann sieht der Leser sofort, ob es gewollt ist.
-    gehalten="$(apt-mark showhold 2>/dev/null | tr '\n' ' ')"
-    log_warn "offen nach dem Upgrade: ${offen} (gehalten und gewollt: ${gehalten:-keine})"
-    if [ -n "${bleibt// /}" ]; then
-        log_err "seit dem letzten Lauf unveraendert offen:${bleibt}"
-        rc_total=$((rc_total + 1))
+if ! _sim="$(LC_ALL=C apt-get -s upgrade -y --with-new-pkgs 2>&1)"; then
+    # NICHT MESSBAR IST NICHT "NICHTS OFFEN" (Einwand s20fe, 13.12.2026):
+    # scheitert die Simulation (apt-Sperre, rc 100, Fehlertext), dann ist die
+    # Liste leer -- und ohne diese Pruefung saehe das aus wie ein sauberes
+    # System, der Befund fiele aus und der gemerkte Stand wuerde geleert.
+    log_err "Simulation der offenen Pakete fehlgeschlagen -- nicht messbar, NICHT 'nichts offen': $(printf '%s' "$_sim" | tail -2 | tr '\n' ' ')"
+    rc_total=$((rc_total + 1))
+else
+    offen="$(printf '%s\n' "$_sim" | sed -n 's/^Inst \([^ ]*\) .*/\1/p' | sort | tr '\n' ' ')"
+    vorher="$(sudo -n cat "$UUO_OFFEN_DATEI" 2>/dev/null | tr '\n' ' ')"
+    bleibt=""
+    for _p in $offen; do
+        case " $vorher " in *" $_p "*) bleibt="$bleibt $_p" ;; esac
+    done
+    if [ -n "${offen// /}" ]; then
+        # Gehaltene von offenen trennen: dann sieht der Leser sofort, ob es gewollt ist.
+        gehalten="$(apt-mark showhold 2>/dev/null | tr '\n' ' ')"
+        log_warn "offen nach dem Upgrade: ${offen} (gehalten und gewollt: ${gehalten:-keine})"
+        if [ -n "${bleibt// /}" ]; then
+            log_err "seit dem letzten Lauf unveraendert offen:${bleibt}"
+            rc_total=$((rc_total + 1))
+        fi
     fi
+    # Stand fortschreiben -- nur nach einer gelungenen Messung, und auch dann,
+    # wenn er leer ist (sonst gilt ein altes Ergebnis ewig). Eine leere Liste
+    # schreibt eine leere Datei, keine Zeile mit Umbruch.
+    { for _p in $offen; do printf '%s\n' "$_p"; done; } \
+        | sudo -n tee "$UUO_OFFEN_DATEI" >/dev/null 2>&1 \
+        || log_warn "Stand der offenen Pakete nicht schreibbar: $UUO_OFFEN_DATEI"
 fi
-# Stand fortschreiben -- auch wenn er leer ist, sonst gilt ein altes Ergebnis ewig.
-printf '%s\n' $offen | sudo -n tee "$UUO_OFFEN_DATEI" >/dev/null 2>&1 \
-    || log_warn "Stand der offenen Pakete nicht schreibbar: $UUO_OFFEN_DATEI"
 
 # Ein Neustart, den niemand ausspricht, ist ein unfertiger Zustand: der neue
 # Kernel ist installiert, laeuft aber nicht. Das gehoert in den Befund, nicht
