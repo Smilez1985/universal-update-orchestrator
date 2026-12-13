@@ -65,6 +65,77 @@ woa-l with `90-update_briefkasten.sh`.
 | `90–98` | modules of other projects |
 | `99` | reserved for uuo |
 
+## Build your own module
+
+uuo ships three modules and four worked examples. Everything else is a file
+you write - that is the design, not a gap: **a module is a file**
+`modules/NN-<name>.sh`, executed in numeric order. There is no registry, no
+plugin API, no service to restart.
+
+### What you need
+
+| Piece | Path | Purpose |
+|---|---|---|
+| Skeleton | `templates/modul.sh.template` | gate → back up → download → verify → swap → verify → rollback on failure. Fill in the config, do not rewrite the flow. |
+| Config | `templates/modul.conf.template` | goes to `/etc/uuo/module/<name>.conf` |
+| Worked examples | `templates/beispiele/*.conf.example` | caddy, headscale, pihole, vaultwarden - one per source type |
+| Library | `modules/lib_common.sh` | `log`/`log_ok`/`log_warn`/`log_err`, `run`, `backup_file`, `restore_file`, `service_healthy`, `apt_upgrade_available`, `db_sichern_mariadb`, … |
+
+### Five steps
+
+1. **Pick the number.** `10` backup · `20–29` system and backup tools ·
+   `30–79` services · `90–98` modules of other projects · `99` reserved.
+2. **Copy the skeleton**, e.g. `cp templates/modul.sh.template
+   $UUO_HOME/modules/40-update_vaultwarden.sh`, and fill only the header:
+   `# uuo-modul: <name>`, `# uuo-fassung: <x.y.z>`, `# uuo-projekt: <project>`.
+3. **Write `/etc/uuo/module/<name>.conf`** from `modul.conf.template` and pick
+   a `QUELLE_ART`: `github-release`, `apt`, `skript` or `eigener-updater`.
+4. **What your software additionally needs** goes into one of the hooks
+   (`update_noetig`, `vor_sicherung`, `pruef_vorbereiten`, `vor_tausch`,
+   `nach_tausch`, `zusatz_pruefung`, `nach_rueckweg`) - never into a copy of
+   the flow.
+5. **Verify before the next Friday:**
+   ```sh
+   uuo --liste            # is the module recognised, in the right order?
+   uuo --trocken          # whole chain, changes nothing
+   uuo --nur <name>       # one module for real, backup runs anyway
+   uuo --staende <name>   # what was backed up
+   ```
+   Exit codes: `0` ok / nothing to do, `1` error (state unchanged or rollback
+   ran), `2` wrong invocation.
+
+### A module that only checks
+
+Not every module installs something. A module may simply look and report - a
+service that answers, a protocol version, free disk. Then it needs no source
+type at all: write a plain script, source `lib_common.sh`, log `OK`/`WARNUNG`/
+`FEHLER`, exit `0` or `1`. Nothing in the framework has to change for that.
+
+### For an AI agent working on this repository
+
+An agent can build a module itself. What it needs to know, and what it must
+not skip:
+
+- **Read `templates/modul.sh.template` and one example first.** The header of
+  the template states the three steps and the exit codes; the examples show
+  what a filled config looks like. Do not invent a new flow.
+- **Write the file, set the mode.** `chmod 755 modules/NN-update_<name>.sh` -
+  uuo only recognises executable files matching `^[0-9]{2}-[a-z0-9_-]+\.sh$`.
+- **The header is the interface.** `uuo-modul`, `uuo-fassung`, `uuo-projekt`
+  are read by `uuo --liste`, by the installer (to decide "replace or leave")
+  and by the uninstaller (to decide "mine or someone else's"). A module
+  declaring `uuo-projekt: uuo` will be replaced by an installer run; one that
+  declares another project is left alone.
+- **Bump `uuo-fassung` when the content changes.** Otherwise the installer
+  warns "changed without a new version" and the comparison "local is newer"
+  stops working.
+- **Report, do not guess.** `log_warn` with the measured value, `log_err` only
+  for a real finding. "Not measurable" is not "nothing found" - say which one
+  it is.
+- **Prove it before claiming it:** `uuo --liste`, `uuo --trocken`, then one
+  real run of that single module with `uuo --nur <name>`, and read the log
+  (`$UUO_LOG_FILE`) rather than the exit code alone.
+
 ## Requirements
 
 bash, sudo, cron, apt. So far only tested on the device the code was

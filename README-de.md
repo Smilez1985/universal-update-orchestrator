@@ -67,6 +67,80 @@ Beispiel ist woa-l mit `90-update_briefkasten.sh`.
 | `90–98` | Module fremder Projekte |
 | `99` | reserviert für uuo |
 
+## So baust du ein Modul
+
+uuo bringt drei Module und vier ausgearbeitete Beispiele mit. Alles andere ist
+eine Datei, die du schreibst — das ist der Entwurf, keine Lücke: **ein Modul ist
+eine Datei** `modules/NN-<name>.sh`, ausgeführt in der Reihenfolge des
+Dateinamens. Es gibt kein Register, keine Plugin-Schnittstelle und keinen Dienst,
+den man neu starten müsste.
+
+### Was du brauchst
+
+| Teil | Pfad | Zweck |
+|---|---|---|
+| Gerüst | `templates/modul.sh.template` | Gate → sichern → laden → prüfen → tauschen → prüfen → Rollback bei Fehlschlag. Konfiguration ausfüllen, den Ablauf nicht neu schreiben. |
+| Konfiguration | `templates/modul.conf.template` | gehört nach `/etc/uuo/module/<name>.conf` |
+| Ausgearbeitete Beispiele | `templates/beispiele/*.conf.example` | caddy, headscale, pihole, vaultwarden — je eine Quellart |
+| Bibliothek | `modules/lib_common.sh` | `log`/`log_ok`/`log_warn`/`log_err`, `run`, `backup_file`, `restore_file`, `service_healthy`, `apt_upgrade_available`, `db_sichern_mariadb`, … |
+
+### Fünf Schritte
+
+1. **Ordnungszahl wählen.** `10` Sicherung · `20–29` System und Sicherungswerkzeuge ·
+   `30–79` Dienste · `90–98` Module anderer Projekte · `99` für uuo reserviert.
+2. **Gerüst kopieren**, z. B. `cp templates/modul.sh.template
+   $UUO_HOME/modules/40-update_vaultwarden.sh`, und **nur den Kopf** ausfüllen:
+   `# uuo-modul: <name>`, `# uuo-fassung: <x.y.z>`, `# uuo-projekt: <projekt>`.
+3. **`/etc/uuo/module/<name>.conf` anlegen** nach `modul.conf.template` und eine
+   `QUELLE_ART` wählen: `github-release`, `apt`, `skript` oder `eigener-updater`.
+4. **Was deine Software zusätzlich braucht**, gehört in eine der Einhängestellen
+   (`update_noetig`, `vor_sicherung`, `pruef_vorbereiten`, `vor_tausch`,
+   `nach_tausch`, `zusatz_pruefung`, `nach_rueckweg`) — nie in eine Kopie des
+   Ablaufs.
+5. **Vor dem nächsten Freitag belegen:**
+   ```sh
+   uuo --liste            # wird das Modul erkannt, an der richtigen Stelle?
+   uuo --trocken          # ganze Kette, ändert nichts
+   uuo --nur <name>       # ein Modul echt, die Sicherung läuft trotzdem
+   uuo --staende <name>   # was gesichert wurde
+   ```
+   Exitcodes: `0` in Ordnung / nichts zu tun, `1` Fehler (Bestand unverändert
+   oder Rollback gelaufen), `2` Aufruffehler.
+
+### Ein Modul, das nur prüft
+
+Nicht jedes Modul installiert etwas. Ein Modul darf auch nur nachsehen und
+melden — ob ein Dienst antwortet, welche Protokollfassung er spricht, wie voll
+die Platte ist. Dann braucht es **keine Quellart**: ein gewöhnliches Skript,
+`lib_common.sh` eingebunden, `OK`/`WARNUNG`/`FEHLER` ins Protokoll, Exit `0`
+oder `1`. Am Gerüst muss dafür nichts geändert werden.
+
+### Für eine KI, die an diesem Repository arbeitet
+
+Ein Agent kann ein Modul selbst bauen. Was er wissen muss — und was er nicht
+überspringen darf:
+
+- **Erst `templates/modul.sh.template` und ein Beispiel lesen.** Der Kopf der
+  Vorlage nennt die drei Schritte und die Exitcodes; die Beispiele zeigen, wie
+  eine ausgefüllte Konfiguration aussieht. Keinen eigenen Ablauf erfinden.
+- **Datei schreiben, Rechte setzen.** `chmod 755 modules/NN-update_<name>.sh` —
+  uuo erkennt nur ausführbare Dateien, die auf `^[0-9]{2}-[a-z0-9_-]+\.sh$`
+  passen.
+- **Der Kopf ist die Schnittstelle.** `uuo-modul`, `uuo-fassung` und
+  `uuo-projekt` werden von `uuo --liste`, vom Installer („ersetzen oder
+  stehen lassen") und vom Deinstaller („meins oder fremd") gelesen. Ein Modul
+  mit `uuo-projekt: uuo` wird bei einem Installerlauf ersetzt; eines, das ein
+  anderes Projekt nennt, bleibt unangetastet.
+- **Bei Inhaltsänderung `uuo-fassung` anheben.** Sonst warnt der Installer
+  „geändert ohne neue Fassung", und der Vergleich „vor Ort ist neuer" greift
+  nicht mehr.
+- **Messen, nicht behaupten.** `log_warn` mit dem gemessenen Wert, `log_err`
+  nur bei einem echten Befund. „Nicht messbar" ist nicht „nichts gefunden" —
+  sag, welches von beiden es ist.
+- **Vor der Behauptung belegen:** `uuo --liste`, `uuo --trocken`, dann ein
+  echter Lauf dieses einen Moduls mit `uuo --nur <name>` — und das Protokoll
+  lesen (`$UUO_LOG_FILE`), nicht nur den Exitcode.
+
 ## Voraussetzungen
 
 bash, sudo, cron, apt. Getestet bisher nur auf dem Gerät, von dem der
